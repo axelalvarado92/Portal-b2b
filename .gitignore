@@ -73,3 +73,7 @@ Test/
 # Archivos con info sensible
 package-lock.json
 package.json
+
+# Permitir dependencias del laboratorio visual SNB
+!experiments/scroll-lab/package.json
+!experiments/scroll-lab/package-lock.json

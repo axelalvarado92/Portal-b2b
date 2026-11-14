@@ -1,0 +1,520 @@
+/* ==========================================================================
+   LandingHero — secuencia visual con scroll animado
+   Todos los selectores usan el prefijo .lh- para no afectar el resto
+   del portal. Las variables CSS son locales a .lh-root.
+   ========================================================================== */
+
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap");
+
+/* --------------------------------------------------------------------------
+   FUENTE
+   -------------------------------------------------------------------------- */
+
+  @font-face {
+    font-family: 'FuenteSNB';
+    src: url('/fonts/TT-Bluescreens-Trial-Condensed-Black.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+  }
+
+
+/* --------------------------------------------------------------------------
+   VARIABLES LOCALES
+   -------------------------------------------------------------------------- */
+
+.lh-root {
+  --lh-bg:       #171016;
+  --lh-surface:  #21151f;
+  --lh-text:     #f8f3f5;
+  --lh-muted:    #a99aa5;
+  --lh-accent:   #e9b7cc;
+  --lh-gold:     #d9b56b;
+}
+
+/* --------------------------------------------------------------------------
+   SECUENCIA VISUAL — contenedor y viewport
+   -------------------------------------------------------------------------- */
+
+.lh-visual-sequence {
+  position: relative;
+  width: 100%;
+}
+
+.lh-visual-sequence__viewport {
+  position: relative;
+  width: 100%;
+  height: 100svh;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* --------------------------------------------------------------------------
+   CAPA 0: PRESENTACIÓN INICIAL
+   -------------------------------------------------------------------------- */
+
+.lh-intro {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+
+  display: flex;
+  width: 100%;
+  min-height: 100svh;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+
+  padding: 140px 12% 100px;
+
+  /* Sin background propio — el video ocupa el fondo */
+  overflow: hidden;
+}
+
+/* Video de fondo */
+.lh-intro__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Detrás de todo el contenido de .lh-intro */
+  z-index: 0;
+  /* Evitar que intercepte clics ni gestos */
+  pointer-events: none;
+}
+
+/* Capa de oscurecimiento — ajustar opacidad y color a gusto */
+.lh-intro__overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: rgba(23, 16, 22, 0.55);
+  pointer-events: none;
+}
+
+/* El contenido de texto queda por encima del video y el overlay */
+.lh-intro__title-wrapper,
+.lh-scroll-indicator {
+  position: relative;
+  z-index: 2;
+}
+
+/* Logo — estático, fuera del contenedor de estiramiento */
+.lh-intro__logo {
+  margin-bottom: 36px;
+}
+
+.lh-intro__logo img {
+  height: 52px;
+  width: auto;
+  display: block;
+  /* Forzar sin deformación en cualquier contexto de transform del padre */
+  transform: none;
+  will-change: auto;
+}
+
+/* Contenedor de estiramiento — solo afecta al texto */
+.lh-intro__title-wrapper {
+  transform-origin: center center;
+}
+
+.lh-intro__title-scale {
+  display: block;
+  transform-origin: center bottom;
+  will-change: transform;
+}
+
+.lh-intro__name {
+  font-family: "Outfit", sans-serif;
+  font-size: clamp(38px, 6vw, 80px);
+  font-weight: 500;
+  line-height: 1.0;
+  letter-spacing: -0.045em;
+  color: var(--lh-text);
+  margin: 0;
+}
+
+.lh-intro__subtitle {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: var(--lh-gold);
+  margin: 14px 0 0;
+  text-transform: uppercase;
+}
+
+/* Indicador de scroll */
+.lh-scroll-indicator {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 70px;
+  color: var(--lh-text);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-decoration: none;
+}
+
+.lh-scroll-line {
+  width: 42px;
+  height: 1px;
+  background: var(--lh-gold);
+  flex-shrink: 0;
+}
+
+/* --------------------------------------------------------------------------
+   CAPA 1: FOTOGRAFÍA DE FONDO
+   -------------------------------------------------------------------------- */
+
+.lh-party-background {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background: #171015;
+}
+
+.lh-party-background img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform-origin: center center;
+}
+
+/* --------------------------------------------------------------------------
+   CAPA 2: ESCENA DE GLOBOS
+   -------------------------------------------------------------------------- */
+
+.lh-balloon-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+
+  background:
+    radial-gradient(ellipse at 50% 50%, #44202f 0%, transparent 65%),
+    #21121e;
+
+  will-change: transform;
+}
+
+.lh-stage-heading {
+  position: absolute;
+  z-index: 2;
+
+  /* Centrado vertical y horizontal dentro de la escena */
+  top: 50%;
+  left: 7%;
+  right: 7%;
+  transform: translateY(-50%);
+
+  /* Una palabra por línea, centradas */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 15px;
+
+  text-align: center;
+}
+
+/* Contenedor de cada palabra — ancla la capa de revelado */
+.lh-word {
+  position: relative;
+  display: inline-block;
+  line-height: 1;
+}
+
+/* Capa base — texto oscuro siempre visible */
+.lh-word__base {
+  display: block;
+  font-size: clamp(80px, 11vw, 136px);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #2b1722;
+  white-space: nowrap;
+  font-family: 'FuenteSNB', sans-serif;
+}
+
+/* Capa de revelado — texto blanco superpuesto, recortado por clip-path/ */
+.lh-word__reveal {
+  position: absolute;
+  inset: 0;
+  display: block;
+  font-size: clamp(80px, 11vw, 136px);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #db86a8;
+  white-space: nowrap;
+  /* Estado inicial: completamente oculto (GSAP lo animará) */
+  clip-path: inset(0 100% 0 0);
+  /* Aceleración por composición — clip-path es GPU-friendly */
+  will-change: clip-path;
+  font-family: 'FuenteSNB', sans-serif;
+}
+
+.lh-balloon-field {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.lh-balloon {
+  position: absolute;
+  display: block;
+  height: auto;
+  user-select: none;
+  will-change: transform;
+}
+
+.lh-balloon__image {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  user-select: none;
+  will-change: transform;
+}
+
+/* Posiciones de los globos — idénticas al laboratorio */
+
+.lh-balloon--rojo {
+  top: 9%;
+  left: 13%;
+  width: clamp(100px, 17vw, 230px);
+}
+
+.lh-balloon--rosa {
+  top: 12%;
+  right: 12%;
+  width: clamp(100px, 17vw, 230px);
+}
+
+.lh-balloon--celeste {
+  bottom: -2%;
+  left: 36%;
+  width: clamp(120px, 19vw, 260px);
+  z-index: 3;
+}
+
+.lh-balloon--violeta {
+  top: 38%;
+  right: 34%;
+  width: clamp(90px, 13vw, 180px);
+  z-index: 3;
+}
+
+.lh-balloon--naranja {
+  bottom: 12%;
+  right: 10%;
+  width: clamp(90px, 13vw, 180px);
+}
+
+/* --------------------------------------------------------------------------
+   CAPA 3: PANEL FINAL
+   -------------------------------------------------------------------------- */
+
+.lh-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 8%;
+  background: #321526;
+  will-change: transform;
+}
+
+.lh-panel__content {
+  width: min(100%, 1000px);
+  color: var(--lh-text);
+  opacity: 0;
+  visibility: hidden;
+}
+
+.lh-panel__tagline {
+  max-width: 750px;
+  font-family: "Outfit", sans-serif;
+  font-size: clamp(2.4rem, 5.5vw, 5.5rem);
+  font-weight: 500;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  color: var(--lh-text);
+  margin: 0;
+}
+
+/* Zona de contacto — oculta hasta que se pasen props */
+.lh-panel__contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-top: 48px;
+  align-items: center;
+}
+
+.lh-panel__contact-link {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--lh-accent);
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.lh-panel__contact-link:hover {
+  color: var(--lh-text);
+}
+
+.lh-panel__contact-btn {
+  padding: 12px 28px;
+  border: 1px solid var(--lh-accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lh-accent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.lh-panel__contact-btn:hover {
+  background: var(--lh-accent);
+  color: var(--lh-bg);
+}
+
+/* ==========================================================================
+   RESPONSIVE — MOBILE (≤ 700px)
+   ========================================================================== */
+
+@media (max-width: 700px) {
+
+  .lh-intro {
+    min-height: 100svh;
+    padding: 130px 8% 80px;
+  }
+
+  .lh-intro__name {
+    font-size: clamp(36px, 13vw, 56px);
+  }
+
+  .lh-scroll-indicator {
+    margin-top: 55px;
+    font-size: 8px;
+  }
+
+  .lh-stage-heading {
+    top: 50%;
+    gap: 24px;
+  }
+
+  .lh-word__base,
+  .lh-word__reveal {
+    font-size: clamp(72px, 16vw, 100px);
+    letter-spacing: 0.02em;
+  }
+
+  .lh-balloon--rojo {
+    top: 13%;
+    left: 5%;
+    width: 32vw;
+  }
+
+  .lh-balloon--rosa {
+    top: 10%;
+    right: 3%;
+    width: 32vw;
+  }
+
+  .lh-balloon--celeste {
+    bottom: 13%;
+    left: 29%;
+    width: 36vw;
+  }
+
+  .lh-balloon--violeta {
+    top: 43%;
+    right: 5%;
+    width: 27vw;
+  }
+
+  .lh-balloon--naranja {
+    bottom: 18%;
+    right: 5%;
+    width: 27vw;
+  }
+
+  .lh-panel__tagline {
+    font-size: clamp(2.2rem, 10vw, 3.2rem);
+  }
+
+  .lh-panel__contact {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    margin-top: 36px;
+  }
+}
+
+/* ==========================================================================
+   PREFERS-REDUCED-MOTION
+   Desactiva todas las animaciones y presenta las capas apiladas en flujo.
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+
+  .lh-visual-sequence__viewport {
+    display: flex;
+    height: auto;
+    flex-direction: column;
+    overflow: visible;
+    isolation: auto;
+  }
+
+  .lh-intro,
+  .lh-balloon-scene,
+  .lh-party-background,
+  .lh-panel {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    min-height: 100svh;
+    transform: none !important;
+  }
+
+  /* Pausar el video cuando el usuario prefiere reducir movimiento */
+  .lh-intro__video {
+    display: none;
+  }
+
+  /* Mostrar fondo estático alternativo */
+  .lh-intro {
+    background: #171016;
+  }
+
+  .lh-intro__title-scale {
+    transform: none !important;
+    will-change: auto;
+  }
+
+  .lh-balloon {
+    will-change: auto;
+  }
+
+  .lh-party-background img {
+    height: 100svh;
+    transform: none !important;
+  }
+
+  .lh-panel__content {
+    opacity: 1;
+    visibility: visible;
+    transform: none !important;
+  }
+}

@@ -1,33 +1,67 @@
-import { useState, useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 import logoSNB from "../assets/logo-snb.png";
-import heroImage1 from "../assets/login-hero.png";
-import heroImage2 from "../assets/login-hero-2.png"; // ajustá el nombre real
 import { Mail, Phone } from "lucide-react";
 
+import LandingHero from "./landing/LandingHero";
 import "./Landing.css";
 
-const heroImages = [heroImage1, heroImage2];
+gsap.registerPlugin(ScrollTrigger);
 
 export default function Landing() {
-
-  const [currentSlide, setCurrentSlide] = useState(0);
+  const headerRef = useRef(null);
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      setCurrentSlide((prev) => (prev + 1) % heroImages.length);
-    }, 6000);
+    const header = headerRef.current;
+    if (!header) return;
 
-    return () => clearInterval(interval);
+    // Si el usuario prefiere movimiento reducido, no se crea ningún tween
+    // ni ScrollTrigger. El encabezado permanece visible sin animaciones.
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    if (prefersReducedMotion) return;
+
+    // Tween pausado — la lógica de scroll lo controla.
+    const hideTween = gsap.to(header, {
+      yPercent: -110,
+      autoAlpha: 0,
+      duration: 0.5,
+      ease: "power2.out",
+      paused: true,
+    });
+
+    const st = ScrollTrigger.create({
+      start: 0,
+      end: "max",
+      onUpdate: (self) => {
+        // Mantener visible cuando se está en el tope de la página.
+        if (self.scroll() <= 2) {
+          hideTween.reverse();
+          return;
+        }
+        if (self.direction === 1) {
+          hideTween.play();
+        } else {
+          hideTween.reverse();
+        }
+      },
+    });
+
+    return () => {
+      st.kill();
+      hideTween.kill();
+    };
   }, []);
 
   return (
-
     <div className="landing">
 
-      <header className="landing-header">
-
+      <header ref={headerRef} className="landing-header">
         <img
           src={logoSNB}
           alt="SNB"
@@ -35,41 +69,14 @@ export default function Landing() {
         />
 
         <nav className="landing-nav">
-
-          <Link to="/">
-            Inicio
-          </Link>
-
-          <Link to="/login" className="nav-login">
-            Comprar
-          </Link>
-
+          <Link to="/">Inicio</Link>
+          <Link to="/login" className="nav-login">Comprar</Link>
         </nav>
-
       </header>
 
-      <section id="inicio" className="landing-hero">
-
-        {heroImages.map((img, index) => (
-          <div
-            key={index}
-            className={`landing-hero-slide ${index === currentSlide ? "active" : ""}`}
-            style={{ backgroundImage: `url(${img})` }}
-          />
-        ))}
-
-        <div className="landing-hero-dots">
-          {heroImages.map((_, index) => (
-            <button
-              key={index}
-              className={`landing-hero-dot ${index === currentSlide ? "active" : ""}`}
-              onClick={() => setCurrentSlide(index)}
-              aria-label={`Ir a slide ${index + 1}`}
-            />
-          ))}
-        </div>
-
-      </section>
+      <LandingHero
+        onContacto={() => window.open("https://wa.me/5492216116321", "_blank", "noopener,noreferrer")}
+      />
 
       <footer className="landing-footer">
 
@@ -80,13 +87,31 @@ export default function Landing() {
 
         <div>
           <p>
-            <a href="mailto:sebabranca@gmail.com" style={{ textDecoration: "none", color: "inherit", display: "inline-flex", alignItems: "center" }}>
+            <a
+              href="mailto:sebabranca@gmail.com"
+              style={{
+                textDecoration: "none",
+                color: "inherit",
+                display: "inline-flex",
+                alignItems: "center",
+              }}
+            >
               <Mail size={16} style={{ marginRight: "8px", verticalAlign: "middle", color: "#6e1423" }} />
               sebabranca@gmail.com
             </a>
           </p>
           <p>
-            <a href="https://wa.me/5492216116321" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none", color: "inherit", display: "inline-flex", alignItems: "center" }}>
+            <a
+              href="https://wa.me/5492216116321"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                textDecoration: "none",
+                color: "inherit",
+                display: "inline-flex",
+                alignItems: "center",
+              }}
+            >
               <Phone size={16} style={{ marginRight: "8px", verticalAlign: "middle", color: "#6e1423" }} />
               +54 9 221 611-6321
             </a>
@@ -96,7 +121,5 @@ export default function Landing() {
       </footer>
 
     </div>
-
   );
-
 }
