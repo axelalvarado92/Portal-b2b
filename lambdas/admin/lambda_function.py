@@ -1327,7 +1327,7 @@ def create_order_admin(admin, body):
         cart_id = cur.fetchone()[0]
 
         prepared_items = []
-        total_amount = 0
+        total_amount = Decimal("0")
 
         # 4. Validar productos y resolver precios desde la base.
         for item in items:
@@ -1340,14 +1340,23 @@ def create_order_admin(admin, body):
                 conn.rollback()
                 return bad_request("Cada artículo requiere product_id")
 
-            if (
-                isinstance(quantity, bool)
-                or not isinstance(quantity, (int, float))
-                or quantity <= 0
-            ):
+            try:
+                if isinstance(quantity, bool):
+                    raise InvalidOperation
+            
+                quantity = Decimal(str(quantity))
+            
+                if (
+                    not quantity.is_finite()
+                    or quantity <= 0
+                    or quantity != quantity.to_integral_value()
+                ):
+                    raise InvalidOperation
+            
+            except (InvalidOperation, TypeError, ValueError):
                 conn.rollback()
                 return bad_request(
-                    "La cantidad debe ser un número mayor a cero"
+                    "La cantidad debe ser un número entero mayor a cero"
                 )
 
             if not isinstance(variant_selection, dict):

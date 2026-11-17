@@ -231,7 +231,13 @@ def list_orders(user, params):
                 o.status,
                 o.notes,
                 o.customer_notes,
-                o.created_at
+                o.created_at,
+                EXISTS (
+                    SELECT 1
+                    FROM order_admin_history oah
+                    WHERE oah.order_id = o.id
+                      AND oah.action = 'CREATED'
+                ) AS created_by_admin
             FROM orders o
             INNER JOIN companies c ON o.company_id = c.id
             WHERE o.user_id = %s
@@ -259,7 +265,8 @@ def list_orders(user, params):
                 "status":       row[5],
                 "notes":        row[6],
                 "customer_notes": row[7],
-                "created_at":   str(row[8])
+                "created_at":   str(row[8]),
+                "created_by_admin": row[9],
             }
             for row in rows
         ]
@@ -308,7 +315,13 @@ def get_order(user, order_id):
                 u.carrier_phone,
                 u.delivery_address,
                 u.direccion_entrega,
-                u.direccion_transporte
+                u.direccion_transporte,
+                EXISTS (
+                    SELECT 1
+                    FROM order_admin_history oah
+                    WHERE oah.order_id = o.id
+                      AND oah.action = 'CREATED'
+                ) AS created_by_admin
             
             FROM orders o
             
@@ -357,7 +370,7 @@ def get_order(user, order_id):
                 "subtotal": float(item[5]),
                 "observations": item[6],
                 "variant_selection": item[7] if item[7] else {},
-                "variant_sku": item[8] 
+                "variant_sku": item[8], 
             }
             for item in item_rows
         ]
@@ -384,6 +397,8 @@ def get_order(user, order_id):
             "delivery_address":   row[17],
             "direccion_entrega":  row[18],
             "direccion_transporte": row[19],
+            "created_by_admin": row[20], 
+
         
             "items":              items
         })

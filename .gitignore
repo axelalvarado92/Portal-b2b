@@ -69,6 +69,7 @@ __pycache__/
 # Carpetas con info sensible
 supabase/
 Test/
+experiments/
 
 # Archivos con info sensible
 package-lock.json

@@ -41,3 +41,8 @@ export async function getAdminOrderHistory(orderId) {
   return response.data;
 }
 
+export async function createAdminOrder(data) {
+  const response = await api.post("/admin/orders", data);
+  return response.data;
+}
+

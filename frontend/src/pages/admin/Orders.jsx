@@ -7,10 +7,11 @@ import {
   updateAdminOrderStatus,
   updateAdminOrder,
   sendOrderPDFByEmail,
-  editAdminOrder
+  editAdminOrder,
+  createAdminOrder,
 } from "../../services/adminOrdersService";
+import { getUsers } from "../../services/adminUserService";
 import "./Orders.css";
-
 import { getProducts, getProduct } from "../../services/adminProductService";
 
 
@@ -110,6 +111,13 @@ export default function OrdersAdmin() {
   const [emailToast, setEmailToast] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
   
+  const [customers, setCustomers] = useState([]);
+  const [loadingCustomers, setLoadingCustomers] = useState(false);
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [selectedCompanyId, setSelectedCompanyId] = useState("");
+  const [isCreatingOrder, setIsCreatingOrder] = useState(false);
+  const [productCompanyId, setProductCompanyId] = useState("");
+
   const [isEditingOrder, setIsEditingOrder] = useState(false);
   const [editableItems, setEditableItems] = useState([]);
   const [savingOrder, setSavingOrder] = useState(false);
@@ -124,6 +132,7 @@ export default function OrdersAdmin() {
   const [productPage, setProductPage] = useState(1);
   const [productTotalPages, setProductTotalPages] = useState(1);
   const [showProductModal, setShowProductModal] = useState(false);
+  const [showProductConfigModal, setShowProductConfigModal] = useState(false);
   const [productSearch, setProductSearch] = useState("");
   
   
@@ -157,6 +166,47 @@ export default function OrdersAdmin() {
     loadOrders();
   }, []);
 
+  async function handleOpenCreateOrder() {
+    try {
+      setLoadingCustomers(true);
+  
+      const response = await getUsers();
+  
+      setCustomers(
+        (response?.data || []).filter(
+          user => user.role === "customer" && user.is_active === true
+        )
+      );
+  
+      setSelectedCustomerId("");
+      setSelectedCompanyId("");
+      setEditableItems([]);
+      setSelectedOrder(null);
+      setOrderHistory([]);
+      setProductCompanyId("");
+      setIsEditingOrder(false);
+      setIsCreatingOrder(true);
+    } catch (error) {
+      console.error("Error al cargar clientes:", error);
+      setEmailToast("No se pudieron cargar los clientes.");
+    } finally {
+      setLoadingCustomers(false);
+    }
+  }
+  
+  function handleCancelCreateOrder() {
+    setIsCreatingOrder(false);
+    setEditableItems([]);
+    setSelectedCustomerId("");
+    setSelectedCompanyId("");
+    setProductCompanyId("");
+    setAvailableProducts([]);
+    setSelectedProduct(null);
+    setSelectedProductId("");
+    setSelectedVariantId("");
+    setShowProductModal(false);
+    setShowProductConfigModal(false);
+  }
   
   async function handleViewOrder(orderId) {
     setOrderHistory([]);
@@ -333,10 +383,11 @@ export default function OrdersAdmin() {
 
   async function loadAvailableProducts(
     page = 1,
-    search = productSearch
+    search = productSearch,
+    companyId = productCompanyId
   ) {
-    if (!selectedOrder?.company_id) {
-      setEmailToast("El pedido no tiene una empresa asociada.");
+    if (!companyId) {
+      setEmailToast("Seleccioná una empresa para cargar sus productos.");
       return;
     }
   
@@ -344,7 +395,7 @@ export default function OrdersAdmin() {
       setLoadingProducts(true);
   
       const response = await getProducts(
-        selectedOrder.company_id,
+        companyId,
         page,
         20,
         search.trim()
@@ -353,9 +404,7 @@ export default function OrdersAdmin() {
       const result = response?.data;
   
       setAvailableProducts(
-        (result?.products || []).filter(
-          (product) => product.is_active
-        )
+        (result?.products || []).filter(product => product.is_active)
       );
   
       setProductPage(result?.page || page);
@@ -370,19 +419,39 @@ export default function OrdersAdmin() {
 
   
   async function handleOpenProductModal() {
+    const companyId = isCreatingOrder
+      ? selectedCompanyId
+      : selectedOrder?.company_id;
+  
+    if (!companyId) {
+      setEmailToast("Seleccioná una empresa para continuar.");
+      return;
+    }
+  
+    setProductCompanyId(companyId);
     setSelectedProductId("");
     setSelectedProduct(null);
     setSelectedVariantId("");
     setNewItemQuantity(1);
     setProductSearch("");
     setProductPage(1);
+    setShowProductConfigModal(false);
     setShowProductModal(true);
   
-    await loadAvailableProducts(1, "");
+    await loadAvailableProducts(1, "", companyId);
   }
   
   function handleCloseProductModal() {
     setShowProductModal(false);
+    setShowProductConfigModal(false);
+    setSelectedProductId("");
+    setSelectedProduct(null);
+    setSelectedVariantId("");
+    setNewItemQuantity(1);
+  }
+  
+  function handleCloseProductConfigModal() {
+    setShowProductConfigModal(false);
     setSelectedProductId("");
     setSelectedProduct(null);
     setSelectedVariantId("");
@@ -449,23 +518,25 @@ export default function OrdersAdmin() {
       setEmailToast("Este producto no tiene variantes activas disponibles.");
       return;
     }
+    
+    const requiresVariant = selectedProduct.has_variants;
   
     let selectedVariant = null;
-  
-    if (selectedProduct.has_variants) {
+
+    if (requiresVariant) {
       selectedVariant = activeVariants.find(
         (variant) => variant.id === selectedVariantId
       );
-  
+    
       if (!selectedVariant) {
-        setEmailToast("Seleccioná una variante disponible.");
+        setEmailToast("Seleccioná una variante.");
         return;
       }
-    } else if (activeVariants.length > 0) {
+    } else {
       selectedVariant = activeVariants[0];
     }
   
-    const variantSelection = selectedVariant
+    const variantSelection = requiresVariant
       ? { variant_id: selectedVariant.id }
       : {};
   
@@ -507,7 +578,7 @@ export default function OrdersAdmin() {
       },
     ]);
   
-    handleCloseProductModal();
+    handleCloseProductConfigModal();
   }
 
   
@@ -569,6 +640,75 @@ export default function OrdersAdmin() {
         err.response?.data?.message ||
         err.response?.data?.error ||
         "No se pudo actualizar el pedido."
+      );
+    } finally {
+      setSavingOrder(false);
+      setTimeout(() => setEmailToast(""), 4000);
+    }
+  }
+
+  async function handleCreateOrder() {
+    if (savingOrder) return;
+  
+    if (!selectedCustomerId || !selectedCompanyId) {
+      setEmailToast("Seleccioná un cliente y una empresa.");
+      return;
+    }
+  
+    if (editableItems.length === 0) {
+      setEmailToast("El pedido debe tener al menos un producto.");
+      return;
+    }
+  
+    const hasInvalidQuantity = editableItems.some(
+      item =>
+        !Number.isInteger(Number(item.quantity)) ||
+        Number(item.quantity) <= 0
+    );
+  
+    if (hasInvalidQuantity) {
+      setEmailToast("Todas las cantidades deben ser enteras y mayores que cero.");
+      return;
+    }
+  
+    const items = editableItems.map(item => ({
+      product_id: item.product_id,
+      quantity: Number(item.quantity),
+      variant_selection: item.variant_selection || {},
+      observations: item.observations || ""
+    }));
+  
+    try {
+      setSavingOrder(true);
+  
+      const response = await createAdminOrder({
+        user_id: selectedCustomerId,
+        company_id: selectedCompanyId,
+        items
+      });
+  
+      const createdOrderId = response?.data?.id;
+  
+      setIsCreatingOrder(false);
+      setEditableItems([]);
+      setSelectedCustomerId("");
+      setSelectedCompanyId("");
+      setProductCompanyId("");
+  
+      await loadOrders();
+  
+      if (createdOrderId) {
+        await handleViewOrder(createdOrderId);
+      }
+  
+      setEmailToast("Pedido creado correctamente.");
+    } catch (error) {
+      console.error("Error al crear el pedido:", error);
+  
+      setEmailToast(
+        error.response?.data?.message ||
+        error.response?.data?.error ||
+        "No se pudo crear el pedido."
       );
     } finally {
       setSavingOrder(false);
@@ -652,6 +792,9 @@ export default function OrdersAdmin() {
 
   return (
     <div className="admin-orders-page">
+
+      {!isCreatingOrder && (
+      <>
       
       {/* HEADER DE LA PÁGINA CON SELECTOR DE VISTAS */}
       <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
@@ -678,7 +821,212 @@ export default function OrdersAdmin() {
           </button>
         </div>
       </div>
+      </>
 
+      )}
+
+
+      {isCreatingOrder && (
+      <div>
+        <div
+          className="page-header"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: "20px"
+          }}
+        >
+          <h1>Nuevo pedido</h1>
+    
+          <button
+            type="button"
+            className="snb-btn-secondary"
+            onClick={handleCancelCreateOrder}
+            disabled={savingOrder}
+          >
+            Volver a pedidos
+          </button>
+        </div>
+    
+        <div className="order-detail-card create-order-card">
+          <h3>Datos del pedido</h3>
+        
+          <div className="create-order-fields">
+            <div className="product-modal-field">
+              <label htmlFor="create-order-customer">Cliente</label>
+              <select
+                id="create-order-customer"
+                value={selectedCustomerId}
+                disabled={loadingCustomers || editableItems.length > 0}
+                onChange={event => {
+                  setSelectedCustomerId(event.target.value);
+                  setSelectedCompanyId("");
+                }}
+              >
+                <option value="">Seleccionar cliente</option>
+                {customers.map(customer => (
+                  <option key={customer.id} value={customer.id}>
+                    {customer.full_name || "Sin nombre"} — {customer.business_name || "Sin razón social"}
+                  </option>
+                ))}
+              </select>
+            </div>
+        
+            <div className="product-modal-field">
+              <label htmlFor="create-order-company">Empresa</label>
+              <select
+                id="create-order-company"
+                value={selectedCompanyId}
+                disabled={!selectedCustomerId || editableItems.length > 0}
+                onChange={event => setSelectedCompanyId(event.target.value)}
+              >
+                <option value="">Seleccionar empresa</option>
+                {(
+                  customers.find(
+                    customer => customer.id === selectedCustomerId
+                  )?.companies || []
+                ).map(company => (
+                  <option key={company.id} value={company.id}>
+                    {company.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        
+          {editableItems.length > 0 && (
+            <p className="create-order-locked-note">
+              Cliente y empresa bloqueados porque ya agregaste productos.
+            </p>
+          )}
+        
+          <div className="create-order-products-header">
+            <h3>Productos del pedido</h3>
+            <button
+              type="button"
+              className="snb-btn"
+              onClick={handleOpenProductModal}
+              disabled={savingOrder || !selectedCompanyId}
+            >
+              + Agregar producto
+            </button>
+          </div>
+        
+          {editableItems.length === 0 ? (
+            <p className="create-order-empty">
+              Seleccioná un cliente y una empresa. Después agregá los productos al pedido.
+            </p>
+          ) : (
+            <div className="create-order-table-wrapper">
+              <table className="products-table">
+                <thead>
+                  <tr>
+                    <th>Producto</th>
+                    <th>Precio unitario</th>
+                    <th>Cantidad</th>
+                    <th>Subtotal</th>
+                    <th>Acciones</th>
+                  </tr>
+                </thead>
+        
+                <tbody>
+                  {editableItems.map(item => (
+                    <tr key={item.tempId}>
+                      <td>
+                        {item.product_name}
+                        {item.variant_sku && (
+                          <div>SKU: {item.variant_sku}</div>
+                        )}
+                      </td>
+        
+                      <td>${Number(item.unit_price).toFixed(2)}</td>
+        
+                      <td>
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={item.quantity}
+                          onChange={event =>
+                            handleChangeItemQuantity(
+                              item.tempId,
+                              event.target.value
+                            )
+                          }
+                          style={{ width: "90px", padding: "6px" }}
+                        />
+                      </td>
+        
+                      <td>
+                        $
+                        {(
+                          Number(item.unit_price || 0) *
+                          Number(item.quantity || 0)
+                        ).toFixed(2)}
+                      </td>
+        
+                      <td>
+                        <button
+                          type="button"
+                          className="snb-btn-secondary"
+                          onClick={() => handleRemoveOrderItem(item.tempId)}
+                        >
+                          Eliminar
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        
+          <div className="create-order-footer">
+            <strong>
+              Total estimado: $
+              {editableItems
+                .reduce(
+                  (total, item) =>
+                    total +
+                    Number(item.unit_price || 0) *
+                      Number(item.quantity || 0),
+                  0
+                )
+                .toFixed(2)}
+            </strong>
+        
+            <div>
+              <button
+                type="button"
+                className="snb-btn-secondary"
+                onClick={handleCancelCreateOrder}
+                disabled={savingOrder}
+              >
+                Cancelar
+              </button>
+        
+              <button
+                type="button"
+                className="snb-btn"
+                onClick={handleCreateOrder}
+                disabled={
+                  savingOrder ||
+                  editableItems.length === 0 ||
+                  !selectedCustomerId ||
+                  !selectedCompanyId
+                }
+              >
+                {savingOrder ? "Creando..." : "Confirmar pedido"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      )}
+       
+      {!isCreatingOrder && (
+      <>
       {/* CARD CON MÉTRICAS EN TIEMPO REAL */}
       <div className="orders-summary-card">
         <ClipboardList size={40} />
@@ -688,16 +1036,26 @@ export default function OrdersAdmin() {
         </div>
       </div>
 
-      {/* INPUT DE BÚSQUEDA */}
-      <input
-        className="orders-search"
-        placeholder="Buscar por empresa o cliente..."
-        value={search}
-        onChange={(e) => {
-          setSearch(e.target.value);
-          setCurrentPage(1);
-        }}
-      />
+      {/* BUSCADOR Y CREACIÓN DE PEDIDOS */}
+      <div className="orders-toolbar">
+        <input
+          className="orders-search"
+          placeholder="Buscar por empresa o cliente..."
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setCurrentPage(1);
+          }}
+        />
+      
+        <button
+          type="button"
+          className="snb-btn"
+          onClick={handleOpenCreateOrder}
+        >
+          + Crear pedido
+        </button>
+      </div>
 
       {/* TABLA PRINCIPAL DE CONTROL */}
       <table className="orders-table">
@@ -817,7 +1175,6 @@ export default function OrdersAdmin() {
           </button>
         </div>
       </div>
-
 
       {/* DETALLE COMPLETO DEL PEDIDO SELECCIONADO */}
       {selectedOrder && (
@@ -1253,6 +1610,10 @@ export default function OrdersAdmin() {
           </div>
         </div>
       )}
+      </>
+      )}
+
+      
 
       {/* MODAL DE CONFIRMACIÓN CUSTOM (SUSTITUYE AL CONFIRM NATIVO) */}
       {orderToClose && (
@@ -1307,27 +1668,28 @@ export default function OrdersAdmin() {
       {showProductModal && (
         <div
           className="product-modal-overlay"
-          onMouseDown={(event) => {
+          onMouseDown={event => {
             if (event.target === event.currentTarget) {
               handleCloseProductModal();
             }
           }}
         >
           <section
-            className="product-modal"
+            className="product-modal product-picker-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="product-modal-title"
           >
             <header className="product-modal-header">
-              <h2 id="product-modal-title">
-                Agregar producto al pedido
-              </h2>
+              <div>
+                <h2 id="product-modal-title">Catálogo de productos</h2>
+                <p>Seleccioná un producto para configurar el pedido.</p>
+              </div>
       
               <button
                 type="button"
                 onClick={handleCloseProductModal}
-                aria-label="Cerrar ventana"
+                aria-label="Cerrar catálogo"
               >
                 ×
               </button>
@@ -1337,10 +1699,8 @@ export default function OrdersAdmin() {
               <input
                 type="search"
                 value={productSearch}
-                onChange={(event) =>
-                  setProductSearch(event.target.value)
-                }
-                onKeyDown={(event) => {
+                onChange={event => setProductSearch(event.target.value)}
+                onKeyDown={event => {
                   if (event.key === "Enter") {
                     event.preventDefault();
                     handleSearchProducts();
@@ -1364,145 +1724,238 @@ export default function OrdersAdmin() {
               <p>No se encontraron productos disponibles.</p>
             ) : (
               <div className="product-modal-list">
-                {availableProducts.map((product) => (
+                {availableProducts.map(product => (
                   <button
                     key={product.id}
                     type="button"
-                    className={
-                      selectedProductId === product.id
-                        ? "product-modal-item selected"
-                        : "product-modal-item"
-                    }
+                    className="product-catalog-row"
                     onClick={() => {
+                      const activeVariants = (product.variants || []).filter(
+                        (variant) => variant.is_active !== false
+                      );
+                    
                       setSelectedProductId(product.id);
                       setSelectedProduct(product);
-      
-                      const activeVariants = (
-                        product.variants || []
-                      ).filter((variant) => variant.is_active);
-      
                       setSelectedVariantId(
                         product.has_variants
                           ? activeVariants[0]?.id || ""
                           : ""
                       );
+                      setNewItemQuantity(1);
+                      setShowProductConfigModal(true);
                     }}
                   >
-                    <span>
-                      <strong>{product.name}</strong>
-                      <small>
-                        Código: {product.code || "Sin código"}
-                      </small>
-                    </span>
+                    <div className="product-catalog-info">
+                      <img
+                        className="product-catalog-image"
+                        src={product.image_url || "/product-placeholder.png"}
+                        alt={product.name}
+                        onError={event => {
+                          event.currentTarget.onerror = null;
+                          event.currentTarget.src = "/product-placeholder.png";
+                        }}
+                      />
+                    
+                      <div className="product-catalog-details">
+                        <strong>{product.name}</strong>
+                        <span>Código: {product.code || "Sin código"}</span>
+                      </div>
+                    </div>
       
-                    <span>
-                      {product.has_variants
-                        ? "Con variantes"
-                        : "Producto simple"}
+                    <span className="product-catalog-action">
+                      Seleccionar →
                     </span>
                   </button>
                 ))}
               </div>
             )}
-
-            
-            {selectedProduct && (
-              <div className="product-modal-selection">
-                <h3>{selectedProduct.name}</h3>
-
-                {selectedProduct.has_variants && (
-                  <div className="product-modal-field">
-                    <label htmlFor="product-variant">
-                      Variante
-                    </label>
-
-                    <select
-                      id="product-variant"
-                      value={selectedVariantId}
-                      onChange={(event) =>
-                        setSelectedVariantId(event.target.value)
-                      }
-                    >
-                      <option value="">
-                        Seleccioná una variante
-                      </option>
-
-                      {(selectedProduct.variants || [])
-                        .filter((variant) => variant.is_active)
-                        .map((variant) => (
-                          <option
-                            key={variant.id}
-                            value={variant.id}
-                          >
-                            {variant.sku || variant.id}
-                            {variant.attributes &&
-                            Object.keys(variant.attributes).length > 0
-                              ? ` — ${Object.entries(variant.attributes)
-                                  .map(([key, value]) => `${key}: ${value}`)
-                                  .join(", ")}`
-                              : ""}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                )}
-
-                <div className="product-modal-field">
-                  <label htmlFor="product-quantity">
-                    Cantidad
-                  </label>
-
-                  <input
-                    id="product-quantity"
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={newItemQuantity}
-                    onChange={(event) =>
-                      setNewItemQuantity(event.target.value)
-                    }
-                  />
-                </div>
-
+      
+            <footer className="product-modal-footer product-catalog-footer">
+              <div className="product-catalog-pagination">
                 <button
                   type="button"
-                  onClick={handleAddProductToOrder}
-                  disabled={loadingProducts}
+                  onClick={() => handleChangeProductPage(productPage - 1)}
+                  disabled={loadingProducts || productPage <= 1}
+                  aria-label="Página anterior"
                 >
-                  Agregar al pedido
+                  ←
+                </button>
+            
+                <span>
+                  {productPage} / {productTotalPages}
+                </span>
+            
+                <button
+                  type="button"
+                  onClick={() => handleChangeProductPage(productPage + 1)}
+                  disabled={
+                    loadingProducts || productPage >= productTotalPages
+                  }
+                  aria-label="Página siguiente"
+                >
+                  →
                 </button>
               </div>
-            )}
+            
+              <button
+                type="button"
+                className="snb-btn"
+                onClick={handleCloseProductModal}
+              >
+                Confirmar
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
 
+      {showProductConfigModal && selectedProduct && (
+        <div
+          className="product-modal-overlay product-config-overlay"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget) {
+              handleCloseProductConfigModal();
+            }
+          }}
+        >
+          <section
+            className="product-modal product-config-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="product-config-title"
+          >
+            <header className="product-modal-header">
+              <div>
+                <h2 id="product-config-title">Configurar producto</h2>
+                <p>{selectedProduct.name}</p>
+              </div>
+      
+              <button
+                type="button"
+                onClick={handleCloseProductConfigModal}
+                aria-label="Cerrar configuración"
+              >
+                ×
+              </button>
+            </header>
+      
+            <div className="product-config-content">
+              <p>
+                <strong>Código:</strong>{" "}
+                {selectedProduct.code || "Sin código"}
+              </p>
+      
+              {selectedProduct.has_variants ? (
+                <div className="product-modal-field">
+                  <label>Presentación</label>
+      
+                  <div className="product-variant-grid">
+                    {(selectedProduct.variants || [])
+                      .filter(variant => variant.is_active !== false)
+                      .map(variant => (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          className={`product-variant-option ${
+                            selectedVariantId === variant.id ? "selected" : ""
+                          }`}
+                          onClick={() => setSelectedVariantId(variant.id)}
+                        >
+                          <span className="product-variant-check">
+                            {selectedVariantId === variant.id ? "✓" : ""}
+                          </span>
+      
+                          <strong>
+                            {variant.attributes &&
+                            Object.keys(variant.attributes).length > 0
+                              ? Object.entries(variant.attributes)
+                                  .map(([key, value]) => `${key}: ${value}`)
+                                  .join(" · ")
+                              : variant.sku || "Presentación"}
+                          </strong>
+      
+                          {variant.sku && (
+                            <small>SKU: {variant.sku}</small>
+                          )}
+      
+                          <span className="product-variant-price">
+                            ${Number(variant.price || 0).toLocaleString("es-AR")}
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              ) : (
+                <p>Producto de presentación única.</p>
+              )}
+      
+              <div className="product-modal-field product-picker-quantity">
+                <label htmlFor="product-quantity">Cantidad</label>
+      
+                <input
+                  id="product-quantity"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={newItemQuantity}
+                  onChange={event => setNewItemQuantity(event.target.value)}
+                />
+              </div>
+      
+              {(() => {
+                const activeVariants = (selectedProduct.variants || []).filter(
+                  variant => variant.is_active !== false
+                );
+      
+                const selectedVariant = selectedProduct.has_variants
+                  ? activeVariants.find(
+                      variant => variant.id === selectedVariantId
+                    )
+                  : activeVariants[0];
+      
+                const unitPrice = Number(selectedVariant?.price || 0);
+                const quantity = Number(newItemQuantity);
+      
+                return (
+                  <div className="product-config-summary">
+                    <div>
+                      <span>Precio unitario</span>
+                      <strong>${unitPrice.toLocaleString("es-AR")}</strong>
+                    </div>
+      
+                    <div>
+                      <span>Subtotal estimado</span>
+                      <strong>
+                        $
+                        {(
+                          unitPrice *
+                          (Number.isFinite(quantity) ? quantity : 0)
+                        ).toLocaleString("es-AR")}
+                      </strong>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
       
             <footer className="product-modal-footer">
               <button
                 type="button"
-                onClick={() =>
-                  handleChangeProductPage(productPage - 1)
-                }
-                disabled={
-                  loadingProducts || productPage <= 1
-                }
+                onClick={handleCloseProductConfigModal}
               >
-                Anterior
+                Cancelar
               </button>
-      
-              <span>
-                Página {productPage} de {productTotalPages}
-              </span>
       
               <button
                 type="button"
-                onClick={() =>
-                  handleChangeProductPage(productPage + 1)
-                }
+                className="snb-btn"
+                onClick={handleAddProductToOrder}
                 disabled={
-                  loadingProducts ||
-                  productPage >= productTotalPages
+                  !selectedProduct ||
+                  (selectedProduct.has_variants && !selectedVariantId)
                 }
               >
-                Siguiente
+                Agregar al pedido
               </button>
             </footer>
           </section>

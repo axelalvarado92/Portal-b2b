@@ -270,6 +270,7 @@ export default function Orders() {
               <th className="ord-col-status">Estado</th>
               <th className="ord-col-total">Total</th>
               <th className="ord-col-action">Acción</th>
+              <th>Origen</th>
             </tr>
           </thead>
           <tbody>
@@ -279,6 +280,11 @@ export default function Orders() {
                 <tr key={order.id}>
                   <td className="ord-col-date">{new Date(order.created_at).toLocaleDateString("es-AR")}</td>
                   <td className="ord-col-comp">{order.company_name}</td>
+                  <td>
+                    {order.created_by_admin
+                      ? "Administración"
+                      : "Cliente"}
+                  </td>
                   <td className="ord-col-status">
                     <span className="status-badge" style={{ background: status.color }}>
                       {status.label}
@@ -321,6 +327,12 @@ export default function Orders() {
               </span>
             </span>
             <span><strong>Fecha:</strong> {new Date(selectedOrder.created_at).toLocaleDateString("es-AR")}</span>
+            <span>
+              <strong>Origen:</strong>{" "}
+              {selectedOrder.created_by_admin
+                ? "Pedido generado por administración"
+                : "Pedido realizado por el cliente"}
+            </span>
             {selectedOrder.notes && <span><strong>Notas:</strong> {selectedOrder.notes}</span>}
           </div>
 
@@ -401,7 +413,7 @@ export default function Orders() {
                   >
                     <strong>
                       {event.action === "CREATED"
-                        ? "Pedido creado"
+                        ? "Pedido creado por administración"
                         : event.action === "UPDATED"
                           ? "Pedido modificado por administración"
                           : "Evento de pedido"}
