@@ -2383,16 +2383,26 @@ def send_order_pdf(user, order_id):
         """
 
         # 4. Enviar por SES
-        ses.send_email(
+        ses_response = ses.send_email(
             Source=EMAIL_FROM,
             Destination={"ToAddresses": [contact_email]},
             Message={
                 "Subject": {"Data": f"Nuevo pedido #{order[0][:8]} - {BUSINESS_NAME}"},
                 "Body": {"Html": {"Data": html_body}}
-            }
+            },
+            ConfigurationSetName="snb-order-email-tracking",
+            Tags=[
+                {
+                    "Name": "order_id",
+                    "Value": str(order[0])
+                }
+            ]
         )
 
-        return success({"message": "Email enviado correctamente"})
+        return success({
+            "message": "Email enviado correctamente",
+            "message_id": ses_response["MessageId"]
+        })
 
     except Exception as e:
         print(str(e))

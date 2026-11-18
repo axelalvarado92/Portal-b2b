@@ -509,6 +509,85 @@ resource "aws_ses_email_identity" "sender" {
   email = var.ses_sender_email
 }
 
+data "aws_caller_identity" "ses_tracking" {}
+
+resource "aws_ses_configuration_set" "order_email_tracking" {
+  name = "snb-order-email-tracking"
+}
+
+resource "aws_sns_topic" "order_email_events" {
+  name = "snb-order-email-events"
+}
+
+resource "aws_sns_topic_policy" "order_email_events" {
+  arn = aws_sns_topic.order_email_events.arn
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid    = "AllowSESPublish"
+      Effect = "Allow"
+
+      Principal = {
+        Service = "ses.amazonaws.com"
+      }
+
+      Action   = "SNS:Publish"
+      Resource = aws_sns_topic.order_email_events.arn
+
+      Condition = {
+        StringEquals = {
+          "AWS:SourceAccount" = data.aws_caller_identity.ses_tracking.account_id
+        }
+
+        ArnLike = {
+          "AWS:SourceArn" = aws_ses_configuration_set.order_email_tracking.arn
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_ses_event_destination" "order_email_events" {
+  name                   = "order-email-sns"
+  configuration_set_name = aws_ses_configuration_set.order_email_tracking.name
+  enabled                = true
+
+  matching_types = [
+    "send",
+    "delivery",
+    "bounce",
+    "complaint",
+    "reject"
+  ]
+
+  sns_destination {
+    topic_arn = aws_sns_topic.order_email_events.arn
+  }
+
+  depends_on = [
+    aws_sns_topic_policy.order_email_events
+  ]
+}
+
+resource "aws_lambda_permission" "allow_sns_order_email_events" {
+  statement_id  = "AllowSNSOrderEmailEvents"
+  action        = "lambda:InvokeFunction"
+  function_name = module.lambda_admin.lambda_function_name
+  principal     = "sns.amazonaws.com"
+  source_arn    = aws_sns_topic.order_email_events.arn
+}
+
+resource "aws_sns_topic_subscription" "order_email_events" {
+  topic_arn = aws_sns_topic.order_email_events.arn
+  protocol  = "lambda"
+  endpoint  = module.lambda_admin.lambda_arn
+
+  depends_on = [
+    aws_lambda_permission.allow_sns_order_email_events
+  ]
+}
+
 ########################################################################
 #                            SQS TRIGGER
 ########################################################################
