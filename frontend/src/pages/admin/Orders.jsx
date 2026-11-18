@@ -105,6 +105,7 @@ export default function OrdersAdmin() {
   const [orderHistory, setOrderHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState("");
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -121,6 +122,10 @@ export default function OrdersAdmin() {
   const [isEditingOrder, setIsEditingOrder] = useState(false);
   const [editableItems, setEditableItems] = useState([]);
   const [savingOrder, setSavingOrder] = useState(false);
+
+  const [originalOrderItems, setOriginalOrderItems] = useState([]);
+  const [originalOrderTotal, setOriginalOrderTotal] = useState(0);
+  const [hasPendingOrderChanges, setHasPendingOrderChanges] = useState(false);
 
   const [availableProducts, setAvailableProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
@@ -145,10 +150,13 @@ export default function OrdersAdmin() {
   const detailRef = useRef(null);
 
   useEffect(() => {
-    if (selectedOrder && detailRef.current) {
-      detailRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!isEditingOrder && selectedOrder && detailRef.current) {
+      detailRef.current.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
     }
-  }, [selectedOrder]);
+  }, [selectedOrder, isEditingOrder]);
 
   async function loadOrders() {
     try {
@@ -212,6 +220,7 @@ export default function OrdersAdmin() {
     setOrderHistory([]);
     setHistoryError("");
     setLoadingHistory(true);
+    setShowHistoryModal(false);
   
     try {
       const [orderResponse, historyResponse] = await Promise.all([
@@ -220,6 +229,11 @@ export default function OrdersAdmin() {
       ]);
   
       setSelectedOrder(orderResponse.data);
+      setOriginalOrderItems(orderResponse.data.items || []);
+      setOriginalOrderTotal(Number(orderResponse.data.total_amount || 0));
+      setEditableItems([]);
+      setHasPendingOrderChanges(false);
+      setIsEditingOrder(false);
   
       setOrderHistory(
         historyResponse?.data?.history ??
@@ -232,7 +246,13 @@ export default function OrdersAdmin() {
       // Si falla el historial, intentamos mostrar igualmente el pedido.
       try {
         const orderResponse = await getAdminOrder(orderId);
+
         setSelectedOrder(orderResponse.data);
+        setOriginalOrderItems(orderResponse.data.items || []);
+        setOriginalOrderTotal(Number(orderResponse.data.total_amount || 0));
+        setEditableItems([]);
+        setHasPendingOrderChanges(false);
+        setIsEditingOrder(false);
       } catch (orderErr) {
         console.error("Error al cargar el pedido:", orderErr);
       }
@@ -357,16 +377,20 @@ export default function OrdersAdmin() {
       return;
     }
   
-    setEditableItems(
-      (selectedOrder.items || []).map((item) => ({
-        ...item,
-        quantity: Number(item.quantity),
-        variant_selection:
-          typeof item.variant_selection === "string"
-            ? JSON.parse(item.variant_selection || "{}")
-            : item.variant_selection || {},
-      }))
-    );
+    const itemsToEdit = hasPendingOrderChanges
+  ? editableItems
+  : selectedOrder.items || [];
+
+  setEditableItems(
+    itemsToEdit.map((item) => ({
+      ...item,
+      quantity: Number(item.quantity),
+      variant_selection:
+        typeof item.variant_selection === "string"
+          ? JSON.parse(item.variant_selection || "{}")
+          : item.variant_selection || {},
+    }))
+  );
   
     setSelectedProductId("");
     setSelectedProduct(null);
@@ -472,7 +496,40 @@ export default function OrdersAdmin() {
 
   
   function handleCancelEditOrder() {
+    setSelectedOrder((prev) => ({
+      ...prev,
+      items: originalOrderItems,
+      total_amount: originalOrderTotal,
+    }));
+  
     setEditableItems([]);
+    setHasPendingOrderChanges(false);
+    setIsEditingOrder(false);
+  }
+
+  function handleConfirmEditOrder() {
+    if (savingOrder || !selectedOrder) return;
+  
+    const updatedItems = editableItems.map((item) => ({
+      ...item,
+      subtotal:
+        Number(item.unit_price || 0) * Number(item.quantity || 0),
+    }));
+  
+    const updatedTotal = updatedItems.reduce(
+      (total, item) => total + item.subtotal,
+      0
+    );
+  
+    setEditableItems(updatedItems);
+  
+    setSelectedOrder((prev) => ({
+      ...prev,
+      items: updatedItems,
+      total_amount: updatedTotal,
+    }));
+  
+    setHasPendingOrderChanges(true);
     setIsEditingOrder(false);
   }
   
@@ -624,6 +681,9 @@ export default function OrdersAdmin() {
       ]).then(([order, history]) => [order, history]);
       
       setSelectedOrder(orderResponse.data);
+      setOriginalOrderItems(orderResponse.data.items || []);
+      setOriginalOrderTotal(Number(orderResponse.data.total_amount || 0));
+      setHasPendingOrderChanges(false);
       setOrderHistory(
         historyResponse?.data?.history ??
         historyResponse?.history ??
@@ -793,7 +853,7 @@ export default function OrdersAdmin() {
   return (
     <div className="admin-orders-page">
 
-      {!isCreatingOrder && (
+      {!isCreatingOrder && !isEditingOrder && (
       <>
       
       {/* HEADER DE LA PÁGINA CON SELECTOR DE VISTAS */}
@@ -1025,7 +1085,7 @@ export default function OrdersAdmin() {
       </div>
       )}
        
-      {!isCreatingOrder && (
+      {!isCreatingOrder && !isEditingOrder && (
       <>
       {/* CARD CON MÉTRICAS EN TIEMPO REAL */}
       <div className="orders-summary-card">
@@ -1179,12 +1239,49 @@ export default function OrdersAdmin() {
       {/* DETALLE COMPLETO DEL PEDIDO SELECCIONADO */}
       {selectedOrder && (
          <div ref={detailRef} className="order-detail-card" style={{ marginTop: "30px", borderTop: "4px solid #6b1426" }}>
-          <div className="order-detail-header">
+          <div
+            className="order-detail-header"
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
             <div className="order-number">
               Pedido {selectedOrder.order_number || `#${selectedOrder.id.slice(0, 8).toUpperCase()}`}
             </div>
-            <div className="order-status">
-              {selectedOrder.status?.toUpperCase() === "COMPLETED" ? "COMPLETED" : selectedOrder.status}
+          
+            <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+              <div className="order-status">
+                {selectedOrder.status?.toUpperCase() === "COMPLETED"
+                  ? "COMPLETED"
+                  : selectedOrder.status}
+              </div>
+          
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedOrder(null);
+                  setIsEditingOrder(false);
+                  setEditableItems([]);
+                  setHasPendingOrderChanges(false);
+                  setShowHistoryModal(false);
+                }}
+                title="Cerrar detalle"
+                aria-label="Cerrar detalle"
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "#6b7280",
+                  fontSize: "24px",
+                  fontWeight: "600",
+                  cursor: "pointer",
+                  lineHeight: 1,
+                  padding: "4px 8px",
+                }}
+              >
+                ×
+              </button>
             </div>
           </div>
         
@@ -1258,297 +1355,253 @@ export default function OrdersAdmin() {
           )}
         
           
-          <div style={{
-            margin: "24px 0",
-            padding: "18px",
-            background: "#f9fafb",
-            border: "1px solid #e5e7eb",
-            borderRadius: "10px"
-          }}>
-            <h3 style={{ marginTop: 0 }}>
-              <History size={18} style={{ verticalAlign: "middle", marginRight: "8px" }} />
-              Historial de cambios
-            </h3>
-          
-            {loadingHistory && (
-              <p>Cargando historial...</p>
-            )}
-          
-            {!loadingHistory && historyError && (
-              <p style={{ color: "#b91c1c" }}>{historyError}</p>
-            )}
-          
-            {!loadingHistory && !historyError && orderHistory.length === 0 && (
-              <p style={{ color: "#6b7280" }}>
-                No hay eventos de historial registrados para este pedido.
-              </p>
-            )}
-          
-            {!loadingHistory && orderHistory.length > 0 && (
-              <div style={{ display: "grid", gap: "16px" }}>
-                {orderHistory.map((event) => (
-                  <div
-                    key={event.id}
-                    style={{
-                      padding: "16px",
-                      background: "#fff",
-                      border: "1px solid #d1d5db",
-                      borderRadius: "8px"
-                    }}
-                  >
-                    <div style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      gap: "12px",
-                      flexWrap: "wrap",
-                      marginBottom: "12px"
-                    }}>
-                      <strong>
-                        {event.action === "CREATED"
-                          ? "Pedido creado"
-                          : event.action === "UPDATED"
-                            ? "Pedido modificado por administración"
-                            : event.action}
-                      </strong>
-          
-                      <span style={{ fontSize: "13px", color: "#6b7280" }}>
-                        {event.created_at
-                          ? new Date(event.created_at).toLocaleString()
-                          : "Fecha no disponible"}
-                      </span>
-                    </div>
-          
-                    {event.admin_user_id && (
-                      <p style={{ fontSize: "12px", color: "#6b7280" }}>
-                        ID del administrador: {event.admin_user_id}
-                      </p>
-                    )}
-          
-                    {event.before_data && event.after_data ? (
-                      <div style={{
-                        display: "flex",
-                        gap: "12px",
-                        flexWrap: "wrap"
-                      }}>
-                        <HistorySnapshot
-                          title="Antes de la modificación"
-                          snapshot={event.before_data}
-                        />
-          
-                        <HistorySnapshot
-                          title="Después de la modificación"
-                          snapshot={event.after_data}
-                        />
-                      </div>
-                    ) : event.after_data ? (
-                      <HistorySnapshot
-                        title="Estado registrado"
-                        snapshot={event.after_data}
-                      />
-                    ) : (
-                      <p style={{ color: "#6b7280", fontSize: "13px" }}>
-                        Este evento no tiene snapshots guardados.
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+          <div style={{ margin: "24px 0" }}>
+            <button
+              type="button"
+              className="snb-btn-secondary"
+              onClick={() => setShowHistoryModal(true)}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
+              <History size={16} />
+              Ver historial de cambios
+            </button>
           </div>
-
-
-          <h3>Productos</h3>
           
-          {!isEditingOrder ? (
-            <>
-              <table className="products-table">
-                <thead>
-                  <tr>
-                    <th>Producto</th>
-                    <th>Cantidad</th>
-                    <th>Precio</th>
-                    <th>Subtotal</th>
-                  </tr>
-                </thead>
-          
-                <tbody>
-                  {(selectedOrder.items || []).map((item, index) => (
-                    <tr key={item.id || `${item.product_name}-${index}`}>
-                      <td>
-                        <div>{item.product_name}</div>
-          
-                        {item.variant_sku && (
-                          <div
-                            style={{
-                              fontSize: "13px",
-                              color: "#2563eb",
-                              fontWeight: 600,
-                              marginTop: "4px",
-                            }}
-                          >
-                            SKU: {item.variant_sku}
-                          </div>
-                        )}
-          
-                        {formatVariants(item.variant_selection) && (
-                          <div
-                            style={{
-                              fontSize: "12px",
-                              color: "#666",
-                              marginTop: "4px",
-                            }}
-                          >
-                            {formatVariants(item.variant_selection)}
-                          </div>
-                        )}
-                      </td>
-          
-                      <td>{item.quantity}</td>
-                      <td>${Number(item.unit_price).toFixed(2)}</td>
-                      <td>${Number(item.subtotal).toFixed(2)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-          
-              {selectedOrder.status?.toUpperCase() !== "CANCELLED" && (
-                <button
-                  type="button"
-                  className="snb-btn"
-                  onClick={handleStartEditOrder}
-                  style={{ marginTop: "12px" }}
-                >
-                  Editar productos
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              <table className="products-table">
-                <thead>
-                  <tr>
-                    <th>Producto</th>
-                    <th>Precio unitario</th>
-                    <th>Cantidad</th>
-                    <th>Subtotal estimado</th>
-                    <th>Acciones</th>
-                  </tr>
-                </thead>
-          
-                <tbody>
-                  {editableItems.map((item) => (
-                    <tr key={item.id || item.tempId}>
-                      <td>
-                        <div>{item.product_name}</div>
-          
-                        {item.variant_sku && (
-                          <div style={{ fontSize: "12px", color: "#2563eb" }}>
-                            SKU: {item.variant_sku}
-                          </div>
-                        )}
-          
-                        {formatVariants(item.variant_selection) && (
-                          <div style={{ fontSize: "12px", color: "#666" }}>
-                            {formatVariants(item.variant_selection)}
-                          </div>
-                        )}
-                      </td>
-          
-                      <td>${Number(item.unit_price).toFixed(2)}</td>
-          
-                      <td>
-                        <input
-                          type="number"
-                          min="0.01"
-                          step="any"
-                          value={item.quantity}
-                          onChange={(event) =>
-                            handleChangeItemQuantity(
-                              item.id || item.tempId,
-                              event.target.value
-                            )
-                          }
-                          style={{ width: "90px", padding: "6px" }}
-                        />
-                      </td>
-          
-                      <td>
-                        $
-                        {(
-                          Number(item.unit_price || 0) *
-                          Number(item.quantity || 0)
-                        ).toFixed(2)}
-                      </td>
-          
-                      <td>
-                        <button
-                          type="button"
-                          className="snb-btn-secondary"
-                          onClick={() => handleRemoveOrderItem(item.id || item.tempId)}
-                        >
-                          Eliminar
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-          
-              <div
+          {showHistoryModal && (
+            <div
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) {
+                  setShowHistoryModal(false);
+                }
+              }}
+              style={{
+                position: "fixed",
+                inset: 0,
+                background: "rgba(0, 0, 0, 0.55)",
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "center",
+                padding: "20px",
+                zIndex: 2000,
+              }}
+            >
+              <section
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="order-history-title"
                 style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: "12px",
-                  flexWrap: "wrap",
-                  marginTop: "16px",
+                  width: "min(900px, 100%)",
+                  maxHeight: "85vh",
+                  overflowY: "auto",
+                  background: "#fff",
+                  borderRadius: "12px",
+                  padding: "24px",
+                  boxShadow: "0 10px 35px rgba(0,0,0,0.25)",
                 }}
               >
-                <strong>
-                  Total estimado: $
-                  {editableItems
-                    .reduce(
-                      (total, item) =>
-                        total +
-                        Number(item.unit_price || 0) *
-                          Number(item.quantity || 0),
-                      0
-                    )
-                    .toFixed(2)}
-                </strong>
+                <header
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "16px",
+                    marginBottom: "20px",
+                  }}
+                >
+                  <h2 id="order-history-title" style={{ margin: 0 }}>
+                    <History
+                      size={20}
+                      style={{ verticalAlign: "middle", marginRight: "8px" }}
+                    />
+                    Historial de cambios
+                  </h2>
           
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <button
-                    type="button"
-                    onClick={handleOpenProductModal}
-                    disabled={savingOrder}
-                  >
-                    + Agregar producto
-                  </button>
-                  
                   <button
                     type="button"
                     className="snb-btn-secondary"
-                    onClick={handleCancelEditOrder}
-                    disabled={savingOrder}
+                    onClick={() => setShowHistoryModal(false)}
                   >
-                    Descartar cambios
+                    Cerrar
                   </button>
+                </header>
           
-                  <button
-                    type="button"
-                    className="snb-btn"
-                    onClick={handleSaveOrderItems}
-                    disabled={savingOrder}
-                  >
-                    {savingOrder ? "Guardando..." : "Guardar pedido"}
-                  </button>
-                </div>
-              </div>
-            </>
+                {loadingHistory && <p>Cargando historial...</p>}
+          
+                {!loadingHistory && historyError && (
+                  <p style={{ color: "#b91c1c" }}>{historyError}</p>
+                )}
+          
+                {!loadingHistory && !historyError && orderHistory.length === 0 && (
+                  <p style={{ color: "#6b7280" }}>
+                    No hay eventos de historial registrados para este pedido.
+                  </p>
+                )}
+          
+                {!loadingHistory && orderHistory.length > 0 && (
+                  <div style={{ display: "grid", gap: "16px" }}>
+                    {orderHistory.map((event) => (
+                      <div
+                        key={event.id}
+                        style={{
+                          padding: "16px",
+                          background: "#f9fafb",
+                          border: "1px solid #d1d5db",
+                          borderRadius: "8px",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            gap: "12px",
+                            flexWrap: "wrap",
+                            marginBottom: "12px",
+                          }}
+                        >
+                          <strong>
+                            {event.action === "CREATED"
+                              ? "Pedido creado"
+                              : event.action === "UPDATED"
+                                ? "Pedido modificado por administración"
+                                : event.action}
+                          </strong>
+          
+                          <span style={{ fontSize: "13px", color: "#6b7280" }}>
+                            {event.created_at
+                              ? new Date(event.created_at).toLocaleString()
+                              : "Fecha no disponible"}
+                          </span>
+                        </div>
+          
+                        {event.admin_user_id && (
+                          <p style={{ fontSize: "12px", color: "#6b7280" }}>
+                            ID del administrador: {event.admin_user_id}
+                          </p>
+                        )}
+          
+                        {event.before_data && event.after_data ? (
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: "12px",
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <HistorySnapshot
+                              title="Antes de la modificación"
+                              snapshot={event.before_data}
+                            />
+          
+                            <HistorySnapshot
+                              title="Después de la modificación"
+                              snapshot={event.after_data}
+                            />
+                          </div>
+                        ) : event.after_data ? (
+                          <HistorySnapshot
+                            title="Estado registrado"
+                            snapshot={event.after_data}
+                          />
+                        ) : (
+                          <p style={{ color: "#6b7280", fontSize: "13px" }}>
+                            Este evento no tiene snapshots guardados.
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
           )}
 
+        <h3>Productos</h3>
+        <table className="products-table">
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th>Cantidad</th>
+              <th>Precio</th>
+              <th>Subtotal</th>
+            </tr>
+          </thead>
         
+          <tbody>
+            {(selectedOrder.items || []).map((item, index) => (
+              <tr key={item.id || `${item.product_name}-${index}`}>
+                <td>
+                  <div>{item.product_name}</div>
+        
+                  {item.variant_sku && (
+                    <div
+                      style={{
+                        fontSize: "13px",
+                        color: "#2563eb",
+                        fontWeight: 600,
+                        marginTop: "4px",
+                      }}
+                    >
+                      SKU: {item.variant_sku}
+                    </div>
+                  )}
+        
+                  {formatVariants(item.variant_selection) && (
+                    <div
+                      style={{
+                        fontSize: "12px",
+                        color: "#666",
+                        marginTop: "4px",
+                      }}
+                    >
+                      {formatVariants(item.variant_selection)}
+                    </div>
+                  )}
+                </td>
+        
+                <td>{item.quantity}</td>
+                <td>${Number(item.unit_price).toFixed(2)}</td>
+                <td>${Number(item.subtotal).toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        
+      <div
+        style={{
+          display: "flex",
+          gap: "12px",
+          marginTop: "12px",
+          alignItems: "center",
+        }}
+      >
+        {selectedOrder.status?.toUpperCase() !== "CANCELLED" && (
+          <button
+            type="button"
+            className="snb-btn"
+            onClick={handleStartEditOrder}
+          >
+            Editar pedido
+          </button>
+        )}
+      
+        {hasPendingOrderChanges && (
+          <button
+            type="button"
+            className="snb-btn"
+            onClick={handleSaveOrderItems}
+            disabled={savingOrder}
+          >
+            {savingOrder ? "Guardando..." : "Guardar pedido"}
+          </button>
+        )}
+      </div>
+          
+
+      
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "20px" }}>
             <div className="order-total" style={{ margin: 0 }}>
               Total: ${selectedOrder.total_amount}
@@ -1613,7 +1666,157 @@ export default function OrdersAdmin() {
       </>
       )}
 
-      
+      {/* PANTALLA INDEPENDIENTE DE EDICIÓN */}
+      {isEditingOrder && selectedOrder && (
+        <div>
+          <div
+            className="page-header"
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: "20px",
+            }}
+          >
+            <h1>
+              Editar pedido {selectedOrder.order_number || `#${selectedOrder.id.slice(0, 8).toUpperCase()}`}
+            </h1>
+          </div>
+
+          <div className="order-detail-card create-order-card">
+            <h3>Productos del pedido</h3>
+
+            <div className="create-order-products-header">
+              <span>Modificá las cantidades, eliminá productos o agregá nuevos.</span>
+
+              <button
+                type="button"
+                className="snb-btn"
+                onClick={handleOpenProductModal}
+                disabled={savingOrder}
+              >
+                + Agregar producto
+              </button>
+            </div>
+
+            {editableItems.length === 0 ? (
+              <p className="create-order-empty">
+                No hay productos en el pedido. Podés agregar productos al catálogo.
+              </p>
+            ) : (
+              <div className="create-order-table-wrapper">
+                <table className="products-table">
+                  <thead>
+                    <tr>
+                      <th>Producto</th>
+                      <th>Precio unitario</th>
+                      <th>Cantidad</th>
+                      <th>Subtotal</th>
+                      <th>Acciones</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {editableItems.map((item) => (
+                      <tr key={item.id || item.tempId}>
+                        <td>
+                          <div>{item.product_name}</div>
+
+                          {item.variant_sku && (
+                            <div style={{ fontSize: "12px", color: "#2563eb" }}>
+                              SKU: {item.variant_sku}
+                            </div>
+                          )}
+
+                          {formatVariants(item.variant_selection) && (
+                            <div style={{ fontSize: "12px", color: "#666" }}>
+                              {formatVariants(item.variant_selection)}
+                            </div>
+                          )}
+                        </td>
+
+                        <td>${Number(item.unit_price || 0).toFixed(2)}</td>
+
+                        <td>
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="any"
+                            value={item.quantity}
+                            onChange={(event) =>
+                              handleChangeItemQuantity(
+                                item.id || item.tempId,
+                                event.target.value
+                              )
+                            }
+                            style={{ width: "90px", padding: "6px" }}
+                          />
+                        </td>
+
+                        <td>
+                          $
+                          {(
+                            Number(item.unit_price || 0) *
+                            Number(item.quantity || 0)
+                          ).toFixed(2)}
+                        </td>
+
+                        <td>
+                          <button
+                            type="button"
+                            className="snb-btn-secondary"
+                            onClick={() =>
+                              handleRemoveOrderItem(item.id || item.tempId)
+                            }
+                          >
+                            Eliminar
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="create-order-footer">
+              <strong>
+                Total estimado: $
+                {editableItems
+                  .reduce(
+                    (total, item) =>
+                      total +
+                      Number(item.unit_price || 0) *
+                        Number(item.quantity || 0),
+                    0
+                  )
+                  .toFixed(2)}
+              </strong>
+
+              <div>
+                <button
+                  type="button"
+                  className="snb-btn-secondary"
+                  onClick={handleConfirmEditOrder}
+                  disabled={savingOrder}
+                >
+                  Confirmar
+                </button>
+
+                <button
+                  type="button"
+                  className="snb-btn-secondary"
+                  onClick={handleCancelEditOrder}
+                  disabled={savingOrder}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
 
       {/* MODAL DE CONFIRMACIÓN CUSTOM (SUSTITUYE AL CONFIRM NATIVO) */}
       {orderToClose && (
