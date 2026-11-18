@@ -2290,7 +2290,7 @@ def send_order_pdf(user, order_id):
             SELECT
                 o.id,
                 u.full_name,
-                u.contact_email,
+                u.email,
                 c.name,
                 c.id AS company_id,
                 o.status,
@@ -2384,7 +2384,7 @@ def send_order_pdf(user, order_id):
 
         # 4. Enviar por SES
         ses.send_email(
-            Source={EMAIL_FROM},
+            Source=EMAIL_FROM,
             Destination={"ToAddresses": [contact_email]},
             Message={
                 "Subject": {"Data": f"Nuevo pedido #{order[0][:8]} - {BUSINESS_NAME}"},
