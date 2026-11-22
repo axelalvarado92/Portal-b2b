@@ -97,9 +97,12 @@ def create_order(user, body):
                 ci.unit_price,
                 ci.quantity,
                 ci.observations,
-                ci.variant_selection
+                ci.variant_selection,
+                pv.sku
             FROM cart_items ci
             INNER JOIN products p ON ci.product_id = p.id
+            LEFT JOIN product_variants pv
+                ON pv.id = (ci.variant_selection->>'variant_id')::uuid
             WHERE ci.cart_id = %s
         """, [cart_id])
 
@@ -141,7 +144,12 @@ def create_order(user, body):
         # Creamos los items del pedido
         for row in items:
 
-            product_id, product_name, product_code, unit_price, quantity, observations, variant_selection = row
+            product_id, product_name, product_code, unit_price, quantity, observations, variant_selection, variant_sku = row
+
+            variant_selection = dict(variant_selection or {})
+
+            if variant_sku:
+                variant_selection["variant_sku"] = variant_sku
 
             subtotal = float(unit_price) * float(quantity)
 
@@ -351,7 +359,10 @@ def get_order(user, order_id):
                 oi.subtotal,
                 oi.observations,
                 oi.variant_selection,
-                pv.sku AS variant_sku
+                COALESCE(
+                    oi.variant_selection->>'variant_sku',
+                    pv.sku
+                ) AS variant_sku
             FROM order_items oi
             LEFT JOIN product_variants pv
                 ON pv.id = (oi.variant_selection->>'variant_id')::uuid
@@ -362,7 +373,7 @@ def get_order(user, order_id):
 
         items = [
             {
-                "product_id": str(item[0]),
+                "product_id": str(item[0]) if item[0] else None,
                 "product_name": item[1],
                 "product_code": item[2],
                 "unit_price": float(item[3]),

@@ -10,6 +10,8 @@ import secrets
 import string
 import datetime
 import traceback
+import re
+import unicodedata
 from decimal import Decimal, InvalidOperation
 
 from shared.db import get_connection
@@ -521,30 +523,131 @@ def list_companies():
         } for r in rows
     ])
 
+def generate_company_order_prefix(cur, company_name):
+    # Normalizar el nombre comercial y eliminar términos legales.
+    legal_terms = {
+        "SA", "SRL", "SAS", "SCA", "SC",
+        "SOCIEDAD", "ANONIMA", "LIMITADA"
+    }
+
+    words = []
+
+    for raw_word in str(company_name).strip().split():
+        normalized = unicodedata.normalize(
+            "NFKD", raw_word
+        ).encode("ascii", "ignore").decode("ascii")
+
+        word = re.sub(r"[^A-Za-z0-9]", "", normalized).upper()
+
+        if not word or word in legal_terms:
+            continue
+
+        # Conservar siglas escritas en mayúsculas, como MM.
+        is_acronym = raw_word.isupper() and len(word) > 1
+
+        words.append({
+            "value": word,
+            "width": min(len(word), len(word) if is_acronym else 1)
+        })
+
+    if not words:
+        raise ValueError("No se pudo generar un prefijo desde el nombre comercial")
+
+    # Bloqueo transaccional para evitar que dos creaciones
+    # simultáneas seleccionen el mismo prefijo.
+    cur.execute("SELECT pg_advisory_xact_lock(73421, 1)")
+
+    # Para nombres de una palabra, comenzar con hasta 5 letras.
+    if len(words) == 1:
+        words[0]["width"] = min(5, len(words[0]["value"]))
+
+    while True:
+        candidate = "".join(
+            word["value"][:word["width"]]
+            for word in words
+        )
+
+        if len(candidate) <= 10:
+            cur.execute(
+                "SELECT 1 FROM companies WHERE order_prefix = %s LIMIT 1",
+                [candidate]
+            )
+
+            if not cur.fetchone():
+                return candidate
+
+        # Ampliar progresivamente la abreviatura.
+        expanded = False
+
+        for word in words:
+            if word["width"] < len(word["value"]):
+                word["width"] += 1
+                expanded = True
+
+                candidate = "".join(
+                    item["value"][:item["width"]]
+                    for item in words
+                )
+
+                if len(candidate) <= 10:
+                    cur.execute(
+                        "SELECT 1 FROM companies WHERE order_prefix = %s LIMIT 1",
+                        [candidate]
+                    )
+
+                    if not cur.fetchone():
+                        return candidate
+
+        if not expanded:
+            raise ValueError(
+                "No se pudo generar un prefijo único de hasta 10 caracteres"
+            )
+
 def create_company(body):
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute("""
-        INSERT INTO companies (
-            name, business_name, tax_id, logo_url, description, contact_email, 
-            notification_emails, whatsapp_phone, nombre_fantasia, cuit, 
-            condicion_fiscal, direccion, ciudad, provincia, telefono_oficina, 
-            telefono_adicional, mail_adicional
-        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-        RETURNING id
-    """, [
-        body["name"], body.get("business_name"), body.get("tax_id"), body.get("logo_url"),
-        body.get("description"), body.get("contact_email"), body.get("notification_emails", []),
-        body.get("whatsapp_phone"), body.get("nombre_fantasia"), body.get("cuit"),
-        body.get("condicion_fiscal"), body.get("direccion"), body.get("ciudad"),
-        body.get("provincia"), body.get("telefono_oficina"), body.get("telefono_adicional"),
-        body.get("mail_adicional")
-    ])
-    company_id = cur.fetchone()[0]
-    conn.commit()
-    cur.close()
-    conn.close()
-    return created({"id": str(company_id)})
+
+    try:
+        order_prefix = generate_company_order_prefix(cur, body["name"])
+
+        cur.execute("""
+            INSERT INTO companies (
+                name, order_prefix, business_name, tax_id, logo_url, description,
+                contact_email, notification_emails, whatsapp_phone, nombre_fantasia,
+                cuit, condicion_fiscal, direccion, ciudad, provincia,
+                telefono_oficina, telefono_adicional, mail_adicional
+            ) VALUES (
+                %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+            )
+            RETURNING id
+        """, [
+            body["name"], order_prefix,
+            body.get("business_name"), body.get("tax_id"),
+            body.get("logo_url"), body.get("description"),
+            body.get("contact_email"), body.get("notification_emails", []),
+            body.get("whatsapp_phone"), body.get("nombre_fantasia"),
+            body.get("cuit"), body.get("condicion_fiscal"),
+            body.get("direccion"), body.get("ciudad"),
+            body.get("provincia"), body.get("telefono_oficina"),
+            body.get("telefono_adicional"), body.get("mail_adicional")
+        ])
+
+        company_id = cur.fetchone()[0]
+        conn.commit()
+
+        return created({
+            "id": str(company_id),
+            "order_prefix": order_prefix
+        })
+
+    except Exception:
+        conn.rollback()
+        traceback.print_exc()
+        return server_error("Error al crear la empresa")
+
+    finally:
+        cur.close()
+        conn.close()
 
 def update_company(company_id, body):
 
@@ -1427,7 +1530,8 @@ def create_order_admin(admin, body):
             # con cart_items y order_items.
             variant_selection = {
                 **variant_selection,
-                "variant_id": str(variant_id)
+                "variant_id": str(variant_id),
+                "variant_sku": variant_sku
             }
 
             subtotal = unit_price * quantity
@@ -1623,7 +1727,10 @@ def edit_order_admin(admin, order_id, body):
                 oi.quantity,
                 oi.unit_price,
                 oi.variant_selection,
-                pv.sku AS variant_sku
+                COALESCE(
+                    oi.variant_selection->>'variant_sku',
+                    pv.sku
+                ) AS variant_sku
             FROM order_items oi
             LEFT JOIN product_variants pv
                 ON pv.id = (oi.variant_selection->>'variant_id')::uuid
@@ -1796,7 +1903,7 @@ def edit_order_admin(admin, order_id, body):
 
             if variant_id:
                 cur.execute("""
-                    SELECT id, price
+                    SELECT id, price, sku
                     FROM product_variants
                     WHERE id = %s
                       AND product_id = %s
@@ -1804,7 +1911,7 @@ def edit_order_admin(admin, order_id, body):
                 """, [variant_id, product_id])
             else:
                 cur.execute("""
-                    SELECT id, price
+                    SELECT id, price, sku
                     FROM product_variants
                     WHERE product_id = %s
                       AND is_active = true
@@ -1820,11 +1927,12 @@ def edit_order_admin(admin, order_id, body):
                     f"No existe una variante activa válida para {product_name}"
                 )
 
-            variant_id, current_price = variant
+            variant_id, current_price, variant_sku = variant
 
             variant_selection = {
                 **variant_selection,
-                "variant_id": str(variant_id)
+                "variant_id": str(variant_id),
+                "variant_sku": variant_sku
             }
 
             # 6. Precio histórico para líneas existentes.
@@ -1934,7 +2042,10 @@ def edit_order_admin(admin, order_id, body):
                 oi.unit_price,
                 oi.subtotal,
                 oi.variant_selection,
-                pv.sku AS variant_sku
+                COALESCE(
+                    oi.variant_selection->>'variant_sku',
+                    pv.sku
+                ) AS variant_sku
             FROM order_items oi
             LEFT JOIN product_variants pv
                 ON pv.id = (oi.variant_selection->>'variant_id')::uuid
@@ -2069,7 +2180,10 @@ def get_order_admin(order_id):
                 oi.subtotal,
                 oi.observations,
                 oi.variant_selection,
-                pv.sku AS variant_sku
+                COALESCE(
+                    oi.variant_selection->>'variant_sku',
+                    pv.sku
+                ) AS variant_sku
             FROM order_items oi
             LEFT JOIN product_variants pv
                 ON pv.id = (oi.variant_selection->>'variant_id')::uuid
@@ -2331,7 +2445,10 @@ def send_order_pdf(user, order_id):
                 oi.quantity,
                 oi.unit_price,
                 oi.subtotal,
-                pv.sku AS variant_sku
+                COALESCE(
+                    oi.variant_selection->>'variant_sku',
+                    pv.sku
+                ) AS variant_sku
             FROM order_items oi
             LEFT JOIN product_variants pv
                 ON pv.id = (oi.variant_selection->>'variant_id')::uuid
