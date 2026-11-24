@@ -28,3 +28,17 @@ export async function getProduct(id) {
   return response.data;
 
 }
+
+export async function getAllProducts(companyId, limit = 100) {
+  const firstResponse = await getProducts(companyId, 1, limit, "");
+  const firstPayload = firstResponse.data;
+
+  const products = [...(firstPayload.items || [])];
+
+  for (let page = 2; page <= firstPayload.total_pages; page++) {
+    const response = await getProducts(companyId, page, limit, "");
+    products.push(...(response.data.items || []));
+  }
+
+  return products;
+}

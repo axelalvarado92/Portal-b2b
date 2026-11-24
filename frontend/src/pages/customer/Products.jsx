@@ -1,6 +1,10 @@
 import { useNavigate, useParams } from "react-router-dom";
 import { useEffect, useState, useRef } from "react";
-import { getProducts } from "../../services/productService";
+import {
+  getProducts,
+  getAllProducts,
+} from "../../services/productService";
+import { generateCatalogPdf } from "../../utils/catalogPdf";
 import { getCompany } from "../../services/companyService";
 import { addToCart } from "../../services/cartService";
 import { useCart } from "../../context/CartContext";
@@ -25,6 +29,7 @@ export default function Products() {
   const [totalPages, setTotalPages] = useState(1);
 
   const [sortBy, setSortBy] = useState("default");
+  const [downloadingCatalog, setDownloadingCatalog] = useState(false);
 
   useEffect(() => {
     setPage(1);
@@ -145,6 +150,28 @@ export default function Products() {
     }));
   }
 
+  async function handleDownloadCatalog() {
+    try {
+      setDownloadingCatalog(true);
+  
+      const allProducts = await getAllProducts(companyId);
+  
+      if (allProducts.length === 0) {
+        setToast("El catálogo no contiene productos.");
+        return;
+      }
+  
+      await generateCatalogPdf(company?.name, allProducts);
+  
+    } catch (error) {
+      console.error("Error generando catálogo PDF:", error);
+      setToast(error.message || "No se pudo generar el catálogo PDF.");
+    } finally {
+      setDownloadingCatalog(false);
+      setTimeout(() => setToast(""), 4000);
+    }
+  }
+
   let processedProducts = [...products];
 
   if (sortBy === "alpha-asc") {
@@ -216,6 +243,19 @@ export default function Products() {
               <option value="price-desc">Precio (Mayor a Menor)</option>
             </select>
           </div>
+
+          {!isExternalCatalog(company) && (
+            <button
+              type="button"
+              className="download-catalog-btn"
+              onClick={handleDownloadCatalog}
+              disabled={downloadingCatalog}
+            >
+              {downloadingCatalog
+                ? "Generando PDF..."
+                : "Descargar catálogo PDF"}
+            </button>
+          )}
         </div>
       </div>
 
