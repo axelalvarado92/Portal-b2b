@@ -40,6 +40,7 @@ resource "aws_s3_bucket_cors_configuration" "this" {
   cors_rule {
     allowed_origins = [
       "http://localhost:5173",
+      "http://localhost:5174",
       "https://d1pijo2eponbrv.cloudfront.net",
       "https://snbrepresentaciones.com.ar"
     ]

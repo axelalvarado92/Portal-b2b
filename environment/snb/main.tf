@@ -65,6 +65,14 @@ resource "aws_lambda_layer_version" "pandas_layer" {
     "${path.module}/../../build/pandas_layer.zip"
   )
 }
+
+resource "aws_lambda_layer_version" "reportlab_admin_layer" {
+  filename                 = "${path.module}/../../build/reportlab_admin_layer.zip"
+  layer_name               = "reportlab-admin-layer"
+  compatible_runtimes      = ["python3.12"]
+  compatible_architectures = ["x86_64"]
+  source_code_hash         = filebase64sha256("${path.module}/../../build/reportlab_admin_layer.zip")
+}
 ########################################################################
 #                          LAMBDA ZIPs
 ########################################################################
@@ -235,10 +243,13 @@ module "lambda_admin" {
   filename            = data.archive_file.lambda_zips["admin"].output_path
   source_code_hash    = data.archive_file.lambda_zips["admin"].output_base64sha256
   handler             = local.lambda_defaults.handler
-  memory_size         = local.lambda_defaults.memory_size
-  timeout             = local.lambda_defaults.timeout
+  memory_size         = 256
+  timeout             = 30
   managed_policy_arns = local.lambda_defaults.managed_policy_arns
-  layers              = local.common_layers
+  layers = concat(
+    local.common_layers,
+    [aws_lambda_layer_version.reportlab_admin_layer.arn]
+  )
 
   enable_cognito_admin = true
 
@@ -615,7 +626,7 @@ module "apigateway" {
   user_pool    = module.cognito.user_pool_id
   app_client   = module.cognito.user_pool_client_id
 
-  allow_origins = ["http://localhost:5173", "https://d1pijo2eponbrv.cloudfront.net", "https://snbrepresentaciones.com.ar", "https://d3j844km3iuqvv.cloudfront.net"]
+  allow_origins = ["http://localhost:5173", "http://localhost:5174", "https://d1pijo2eponbrv.cloudfront.net", "https://snbrepresentaciones.com.ar", "https://d3j844km3iuqvv.cloudfront.net"]
 
   lambda_integrations = {
     auth = {

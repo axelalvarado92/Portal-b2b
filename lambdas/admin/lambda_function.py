@@ -25,6 +25,25 @@ from shared.schemas import (
     validate_update_product
 )
 
+from io import BytesIO
+from xml.sax.saxutils import escape
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.mime.application import MIMEApplication
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_LEFT, TA_RIGHT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
 cognito = boto3.client("cognito-idp")
 USER_POOL_ID = os.environ["USER_POOL_ID"]
 BUSINESS_NAME = os.environ["BUSINESS_NAME"]
@@ -2403,23 +2422,37 @@ def update_order_status(order_id, status=None, notes=None):
 
 
 
+
 def send_order_pdf(user, order_id):
     conn = get_connection()
     cur = conn.cursor()
 
     try:
-        # 1. Traer pedido con company_id
         cur.execute("""
             SELECT
                 o.id,
+                o.order_number,
+                o.company_id,
                 u.full_name,
                 u.email,
+                u.business_name,
+                u.cuit,
+                u.condicion_fiscal,
+                u.delivery_method,
+                u.carrier_name,
+                u.carrier_phone,
+                u.delivery_address,
+                u.direccion_entrega,
+                u.direccion_transporte,
+                u.ciudad,
+                u.provincia,
                 c.name,
-                c.id AS company_id,
                 o.status,
                 o.total_amount,
                 o.notes,
-                o.created_at
+                o.customer_notes,
+                o.created_at,
+                c.contact_email
             FROM orders o
             INNER JOIN users u ON o.user_id = u.id
             INNER JOIN companies c ON o.company_id = c.id
@@ -2427,33 +2460,23 @@ def send_order_pdf(user, order_id):
         """, [order_id])
 
         order = cur.fetchone()
+
         if not order:
             return not_found("Pedido no encontrado")
 
-        company_id = order[4]
-
-        contact_email = None
-        try:
-            cur.execute("""
-                SELECT contact_email FROM companies WHERE id = %s
-            """, [company_id])
-            email_row = cur.fetchone()
-            if email_row:
-                contact_email = email_row[0]
-        except Exception as e:
-            print(f"Email no encontrado o columna no existe: {e}")
-            contact_email = None
+        contact_email = order[22]
 
         if not contact_email:
             return bad_request("La empresa no tiene email configurado")
 
-        # 2. Traer items con SKU
         cur.execute("""
             SELECT
                 oi.product_name,
+                oi.product_code,
                 oi.quantity,
                 oi.unit_price,
                 oi.subtotal,
+                oi.variant_selection,
                 COALESCE(
                     oi.variant_selection->>'variant_sku',
                     pv.sku
@@ -2466,76 +2489,488 @@ def send_order_pdf(user, order_id):
 
         rows = cur.fetchall()
 
-        # 3. Construir HTML del email
-        items_html = ""
-        for row in rows:
-            items_html += f"""
-            <tr>
-                <td style="border:1px solid #ddd;padding:8px;">{row[0]}</td>
-                <td style="border:1px solid #ddd;padding:8px;text-align:center;">{row[1]}</td>
-                <td style="border:1px solid #ddd;padding:8px;text-align:right;">${float(row[2]):.2f}</td>
-                <td style="border:1px solid #ddd;padding:8px;text-align:right;">${float(row[3]):.2f}</td>
-            </tr>
-            """
+        # -----------------------------------------------------
+        # DATOS Y FORMATO
+        # -----------------------------------------------------
+
+        def money(value):
+            return f"${float(value or 0):.2f}"
+
+        def quantity(value):
+            number = float(value or 0)
+            return str(int(number)) if number.is_integer() else str(number)
+
+        def safe_text(value):
+            return escape(str(value)) if value is not None else "-"
+
+        def format_date(value):
+            if not value:
+                return "-"
+            if hasattr(value, "strftime"):
+                return value.strftime("%d/%m/%Y")
+            return str(value)
+
+        styles = getSampleStyleSheet()
+
+        title_style = ParagraphStyle(
+            "OrderTitle",
+            parent=styles["Heading1"],
+            fontName="Helvetica",
+            fontSize=18,
+            leading=21,
+            textColor=colors.black,
+            spaceAfter=3 * mm,
+        )
+
+        normal_style = ParagraphStyle(
+            "OrderNormal",
+            parent=styles["Normal"],
+            fontName="Helvetica",
+            fontSize=9,
+            leading=11,
+            textColor=colors.HexColor("#333333"),
+        )
+
+        small_style = ParagraphStyle(
+            "OrderSmall",
+            parent=normal_style,
+            fontSize=9,
+            leading=11,
+        )
+
+        section_style = ParagraphStyle(
+            "OrderSection",
+            parent=normal_style,
+            fontName="Helvetica",
+            fontSize=11,
+            leading=13,
+            textColor=colors.HexColor("#6b1426"),
+            spaceAfter=2 * mm,
+        )
+
+        customer_style = ParagraphStyle(
+            "CustomerSection",
+            parent=section_style,
+        )
+
+        total_style = ParagraphStyle(
+            "OrderTotal",
+            parent=normal_style,
+            fontName="Helvetica",
+            fontSize=12,
+            leading=15,
+            textColor=colors.HexColor("#6b1426"),
+        )
+
+        # -----------------------------------------------------
+        # DOCUMENTO PDF
+        # -----------------------------------------------------
+
+        pdf_buffer = BytesIO()
+
+        def draw_page(canvas, document):
+            page_width, page_height = A4
+
+            # Encabezado solamente en la primera página,
+            # igual que el PDF descargable del frontend.
+            if document.page == 1:
+                logo_path = os.path.join(
+                    os.path.dirname(__file__),
+                    "assets",
+                    "logo-share.png"
+                )
+
+                if os.path.exists(logo_path):
+                    try:
+                        canvas.drawImage(
+                            logo_path,
+                            14 * mm,
+                            page_height - 26 * mm,
+                            width=45 * mm,
+                            height=18 * mm,
+                            preserveAspectRatio=True,
+                            anchor="c",
+                            mask="auto"
+                        )
+                    except Exception as logo_error:
+                        print(f"Error cargando logo: {logo_error}")
+
+                canvas.setFont("Helvetica-Bold", 9)
+                canvas.setFillColor(colors.HexColor("#6b1426"))
+                canvas.drawString(
+                    14 * mm,
+                    page_height - 32 * mm,
+                    "SNB REPRESENTACIONES"
+                )
+
+                canvas.setFont("Helvetica", 8)
+                canvas.setFillColor(colors.HexColor("#666666"))
+                canvas.drawString(
+                    14 * mm,
+                    page_height - 37 * mm,
+                    "Sistema B2B - Gestión de pedidos"
+                )
+
+                canvas.setStrokeColor(colors.HexColor("#6b1426"))
+                canvas.setLineWidth(0.7)
+                canvas.line(
+                    14 * mm,
+                    page_height - 40 * mm,
+                    page_width - 14 * mm,
+                    page_height - 40 * mm
+                )
+
+            # Pie en todas las páginas.
+            canvas.setStrokeColor(colors.HexColor("#dddddd"))
+            canvas.setLineWidth(0.5)
+            canvas.line(
+                14 * mm,
+                15 * mm,
+                page_width - 14 * mm,
+                15 * mm
+            )
+
+            canvas.setFont("Helvetica", 7)
+            canvas.setFillColor(colors.HexColor("#777777"))
+            canvas.drawString(
+                14 * mm,
+                10 * mm,
+                "SNB Representaciones - Sistema B2B"
+            )
+            canvas.drawRightString(
+                page_width - 14 * mm,
+                10 * mm,
+                f"Generado el {datetime.date.today().strftime('%d/%m/%Y')}"
+            )
+
+        doc = SimpleDocTemplate(
+            pdf_buffer,
+            pagesize=A4,
+            rightMargin=14 * mm,
+            leftMargin=14 * mm,
+            topMargin=45 * mm,
+            bottomMargin=22 * mm,
+            title=f"Orden de pedido {order[1] or str(order[0])[:8]}"
+        )
+
+        story = []
+
+        order_number = order[1] or str(order[0])[:8].upper()
+
+        story.append(Paragraph("ORDEN DE PEDIDO", title_style))
+        story.append(Paragraph(
+            f"<b>Pedido N°:</b> {safe_text(order_number)}",
+            normal_style
+        ))
+        story.append(Paragraph(
+            f"<b>Fecha:</b> {format_date(order[21])}",
+            normal_style
+        ))
+        story.append(Spacer(1, 5 * mm))
+
+        # -----------------------------------------------------
+        # CLIENTE Y EMPRESA PROVEEDORA
+        # -----------------------------------------------------
+
+        customer_lines = [
+            Paragraph("CLIENTE", section_style),
+            Paragraph(
+                f"<b>Razón social:</b> {safe_text(order[5] or order[16])}",
+                normal_style
+            ),
+        ]
+
+        if order[6]:
+            customer_lines.append(Paragraph(
+                f"<b>CUIT:</b> {safe_text(order[6])}",
+                normal_style
+            ))
+
+        if order[7]:
+            customer_lines.append(Paragraph(
+                f"<b>Condición fiscal:</b> {safe_text(order[7])}",
+                normal_style
+            ))
+
+        if order[8]:
+            customer_lines.append(Paragraph(
+                f"<b>Tipo de transporte:</b> {safe_text(order[8])}",
+                normal_style
+            ))
+
+        if order[9]:
+            customer_lines.append(Paragraph(
+                f"<b>Transporte:</b> {safe_text(order[9])}",
+                normal_style
+            ))
+
+        if order[10]:
+            customer_lines.append(Paragraph(
+                f"<b>Tel. transporte:</b> {safe_text(order[10])}",
+                normal_style
+            ))
+
+        delivery_address = order[11] or order[12]
+
+        if delivery_address:
+            customer_lines.append(Paragraph(
+                f"<b>Dirección de entrega:</b> {safe_text(delivery_address)}",
+                normal_style
+            ))
+
+        if order[13]:
+            customer_lines.append(Paragraph(
+                f"<b>Dirección del transporte:</b> {safe_text(order[13])}",
+                normal_style
+            ))
+
+        location = ", ".join(
+            str(value) for value in (order[14], order[15]) if value
+        )
+
+        if location:
+            customer_lines.append(Paragraph(
+                f"<b>Ubicación:</b> {safe_text(location)}",
+                normal_style
+            ))
+
+        customer_lines.append(Paragraph(
+            f"<b>Cliente:</b> {safe_text(order[3])}",
+            normal_style
+        ))
+
+        supplier_lines = [
+            Paragraph("EMPRESA PROVEEDORA", section_style),
+            Paragraph(
+                f"<b>Empresa:</b> {safe_text(order[16])}",
+                normal_style
+            ),
+        ]
+
+        info_table = Table(
+            [[customer_lines, supplier_lines]],
+            colWidths=[91 * mm, 91 * mm],
+            hAlign="LEFT"
+        )
+
+        info_table.setStyle(TableStyle([
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5 * mm),
+            ("TOPPADDING", (0, 0), (-1, -1), 0),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ]))
+
+        story.append(info_table)
+        story.append(Spacer(1, 7 * mm))
+
+        # -----------------------------------------------------
+        # PRODUCTOS
+        # -----------------------------------------------------
+
+        sorted_rows = sorted(
+            rows,
+            key=lambda row: str(row[0] or "").casefold()
+        )
+
+        table_data = [[
+            "Producto",
+            "Código",
+            "SKU",
+            "Cant.",
+            "P. Unit.",
+            "Subtotal"
+        ]]
+
+        for row in sorted_rows:
+            product_name = safe_text(row[0])
+
+            variant_selection = row[5] or {}
+
+            if isinstance(variant_selection, str):
+                try:
+                    variant_selection = json.loads(variant_selection)
+                except (ValueError, TypeError):
+                    variant_selection = {}
+
+            if not isinstance(variant_selection, dict):
+                variant_selection = {}
+
+            variant_parts = []
+
+            for key, value in variant_selection.items():
+                if key == "variant_id" or value in (None, ""):
+                    continue
+
+                variant_parts.append(safe_text(value))
+
+            if variant_parts:
+                product_name += (
+                    "<br/><font size='7' color='#666666'>"
+                    + " · ".join(variant_parts)
+                    + "</font>"
+                )
+
+            table_data.append([
+                Paragraph(product_name, normal_style),
+                Paragraph(safe_text(row[1]), normal_style),
+                Paragraph(safe_text(row[6]), normal_style),
+                quantity(row[2]),
+                money(row[3]),
+                money(row[4]),
+            ])
+
+        products_table = Table(
+            table_data,
+            colWidths=[
+                60 * mm,
+                25 * mm,
+                25 * mm,
+                15 * mm,
+                25 * mm,
+                25 * mm,
+            ],
+            repeatRows=1,
+            hAlign="LEFT"
+        )
+
+        products_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#6b1426")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 9),
+            ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+            ("FONTSIZE", (0, 1), (-1, -1), 9),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [
+                colors.white,
+                colors.HexColor("#f5f5f5")
+            ]),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (1, 1), (2, -1), "LEFT"),
+            ("ALIGN", (3, 1), (3, -1), "CENTER"),
+            ("ALIGN", (4, 1), (5, -1), "RIGHT"),
+            ("ALIGN", (3, 0), (3, 0), "CENTER"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 3),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+
+        story.append(products_table)
+        story.append(Spacer(1, 5 * mm))
+
+        # -----------------------------------------------------
+        # TOTAL
+        # -----------------------------------------------------
+
+        story.append(Spacer(1, 5 * mm))
+        story.append(Paragraph(
+            f"<b>TOTAL: {money(order[18])}</b>",
+            total_style
+        ))
+
+        # -----------------------------------------------------
+        # OBSERVACIONES
+        # -----------------------------------------------------
+
+        if order[20]:
+            story.append(Spacer(1, 6 * mm))
+            story.append(Paragraph(
+                "OBSERVACIONES DEL CLIENTE:",
+                ParagraphStyle(
+                    "CustomerNotes",
+                    parent=section_style,
+                    textColor=colors.HexColor("#666666")
+                )
+            ))
+            story.append(Paragraph(
+                safe_text(order[20]).replace("\n", "<br/>"),
+                normal_style
+            ))
+
+        if order[19]:
+            story.append(Spacer(1, 5 * mm))
+            story.append(Paragraph(
+                "DESCRIPCIÓN PARA EL FABRICANTE:",
+                section_style
+            ))
+            story.append(Paragraph(
+                safe_text(order[19]).replace("\n", "<br/>"),
+                normal_style
+            ))
+
+        doc.build(
+            story,
+            onFirstPage=draw_page,
+            onLaterPages=draw_page
+        )
+
+        pdf_bytes = pdf_buffer.getvalue()
+        pdf_buffer.close()
+
+        # -----------------------------------------------------
+        # EMAIL CON PDF ADJUNTO
+        # -----------------------------------------------------
+
+        order_id_text = str(order[0])
+        filename = f"pedido-{order_id_text[:8]}.pdf"
+
+        msg = MIMEMultipart()
+        msg["Subject"] = f"Nuevo pedido {order_number} - {BUSINESS_NAME}"
+        msg["From"] = EMAIL_FROM
+        msg["To"] = contact_email
 
         html_body = f"""
         <html>
         <body style="font-family:Arial,sans-serif;color:#333;">
-            <h2 style="color:#6b1426;">{BUSINESS_NAME} - Nuevo Pedido</h2>
-            <p><strong>Pedido N°:</strong> #{order[0][:8].upper()}</p>
-            <p><strong>Cliente:</strong> {order[1]}</p>
-            <p><strong>Email cliente:</strong> {order[2]}</p>
-            <p><strong>Empresa:</strong> {order[3]}</p>
-            <p><strong>Total:</strong> ${float(order[6]):.2f}</p>
-            <hr>
-            <h3>Productos solicitados:</h3>
-            <table style="border-collapse:collapse;width:100%;">
-                <thead style="background:#6b1426;color:white;">
-                    <tr>
-                        <th style="padding:8px;text-align:left;">Producto</th>
-                        <th style="padding:8px;text-align:center;">Cant.</th>
-                        <th style="padding:8px;text-align:right;">P. Unit.</th>
-                        <th style="padding:8px;text-align:right;">Subtotal</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {items_html}
-                </tbody>
-            </table>
-            <hr>
-            <p style="font-size:12px;color:#666;">Este es un pedido del sistema B2B de {BUSINESS_NAME}.</p>
+            <h2 style="color:#6b1426;">{safe_text(BUSINESS_NAME)} - Nuevo pedido</h2>
+            <p>Se ha generado un nuevo pedido.</p>
+            <p><strong>Pedido N°:</strong> {safe_text(order_number)}</p>
+            <p><strong>Cliente:</strong> {safe_text(order[3])}</p>
+            <p><strong>Empresa:</strong> {safe_text(order[16])}</p>
+            <p><strong>Total:</strong> {money(order[18])}</p>
+            <p>Se adjunta el PDF con el detalle completo del pedido.</p>
         </body>
         </html>
         """
 
-        # 4. Enviar por SES
-        ses_response = ses.send_email(
+        msg.attach(MIMEText(html_body, "html", "utf-8"))
+
+        attachment = MIMEApplication(pdf_bytes, _subtype="pdf")
+        attachment.add_header(
+            "Content-Disposition",
+            "attachment",
+            filename=filename
+        )
+        msg.attach(attachment)
+
+        ses_response = ses.send_raw_email(
             Source=EMAIL_FROM,
-            Destination={"ToAddresses": [contact_email]},
-            Message={
-                "Subject": {"Data": f"Nuevo pedido #{order[0][:8]} - {BUSINESS_NAME}"},
-                "Body": {"Html": {"Data": html_body}}
-            },
+            Destinations=[contact_email],
+            RawMessage={"Data": msg.as_string()},
             ConfigurationSetName="snb-order-email-tracking",
             Tags=[
                 {
                     "Name": "order_id",
-                    "Value": str(order[0])
+                    "Value": order_id_text
                 }
             ]
         )
 
         return success({
-            "message": "Email enviado correctamente",
+            "message": "Email enviado correctamente con el PDF adjunto",
             "message_id": ses_response["MessageId"]
         })
 
     except Exception as e:
-        print(str(e))
+        print(f"Error enviando pedido por email: {str(e)}")
+        traceback.print_exc()
         return server_error()
+
     finally:
         cur.close()
         conn.close()
+
 
 # =========================================================
 # ACCOUNTS REQUESTS
