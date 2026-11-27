@@ -2327,6 +2327,15 @@ def get_order_admin_history(order_id):
 
 
 def update_order_status(order_id, status=None, notes=None):
+    if notes is not None:
+        if not isinstance(notes, str):
+            return bad_request("La descripción debe ser un texto válido")
+
+        if len(notes) > 1000:
+            return bad_request(
+                "La descripción para el fabricante no puede superar los 1.000 caracteres"
+            )
+
     conn = get_connection()
     cur = conn.cursor()
 

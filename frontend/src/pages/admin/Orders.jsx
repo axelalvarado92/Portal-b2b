@@ -14,6 +14,7 @@ import { getUsers } from "../../services/adminUserService";
 import "./Orders.css";
 import { getProducts, getProduct } from "../../services/adminProductService";
 
+const NOTES_MAX_LENGTH = 1000;
 
 function HistorySnapshot({ title, snapshot }) {
   if (!snapshot) {
@@ -139,6 +140,7 @@ export default function OrdersAdmin() {
   const [showProductModal, setShowProductModal] = useState(false);
   const [showProductConfigModal, setShowProductConfigModal] = useState(false);
   const [productSearch, setProductSearch] = useState("");
+  
   
   
   // Estados de control para la interfaz optimizada
@@ -1304,6 +1306,7 @@ export default function OrdersAdmin() {
               </span>
             
               <textarea
+                maxLength={NOTES_MAX_LENGTH}
                 value={selectedOrder.notes || ""}
                 onChange={(e) =>
                   setSelectedOrder(prev => ({
@@ -1325,6 +1328,18 @@ export default function OrdersAdmin() {
                   boxSizing: "border-box"
                 }}
               />
+              <div
+                style={{
+                  marginTop: "4px",
+                  textAlign: "right",
+                  fontSize: "12px",
+                  color: (selectedOrder.notes || "").length >= NOTES_MAX_LENGTH
+                    ? "#b91c1c"
+                    : "#6b7280"
+                }}
+              >
+                {(selectedOrder.notes || "").length.toLocaleString("es-AR")} / 1.000 caracteres
+              </div>
             
               <button
                 className="snb-btn"

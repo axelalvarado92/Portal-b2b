@@ -18,7 +18,7 @@ function formatVariantAttributes(variantSelection) {
         value !== ""
       );
     })
-    .map(([_, value]) => String(value))
+    .map(([, value]) => String(value))
     .join(" · ");
 }
 
@@ -211,7 +211,18 @@ export async function generateOrderPDF(order) {
     "Subtotal"
   ];
   
-  const tableRows = (order.items || []).map((item) => {
+  const sortedItems = [...(order.items || [])].sort((a, b) =>
+    (a.product_name || "").localeCompare(
+      b.product_name || "",
+      "es",
+      {
+        sensitivity: "base",
+        numeric: true
+      }
+    )
+  );
+  
+  const tableRows = sortedItems.map((item) => {
     const variantText = formatVariantAttributes(item.variant_selection);
   
     const productCell = variantText
@@ -272,68 +283,95 @@ export async function generateOrderPDF(order) {
   });
 
   // ── TOTAL ──
-  const finalY = doc.lastAutoTable?.finalY ? doc.lastAutoTable.finalY + 10 : startY + 50;
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const contentBottom = pageHeight - 22;
+
+  let contentY = (doc.lastAutoTable?.finalY || startY + 50) + 10;
+
+  if (contentY > contentBottom - 8) {
+    doc.addPage();
+    contentY = 18;
+  }
+
   doc.setFontSize(12);
   doc.setTextColor(107, 20, 38);
-  doc.text(`TOTAL: $${Number(order.total_amount || 0).toFixed(2)}`, 14, finalY);
+  doc.text(
+    `TOTAL: $${Number(order.total_amount || 0).toFixed(2)}`,
+    14,
+    contentY
+  );
 
   // ── NOTAS DEL PEDIDO ──
-  
-  let notesY = finalY + 10;
-  
-  if (order.customer_notes) {
-  
-    doc.setFontSize(10);
-    doc.setTextColor(80);
-    doc.text("Observaciones del cliente:", 14, notesY);
-  
-    doc.setFontSize(9);
-  
-    const customerNotes = doc.splitTextToSize(
-      order.customer_notes,
-      180
-    );
-  
-    doc.text(customerNotes, 14, notesY + 6);
-  
-    notesY += 12 + (customerNotes.length * 5);
-  }
-  
-  if (order.notes) {
-  
-    doc.setFontSize(10);
-    doc.setTextColor(107, 20, 38);
-    doc.text("Descripción para el fabricante:", 14, notesY);
-  
-    doc.setFontSize(9);
-    doc.setTextColor(80);
-  
-    const manufacturerNotes = doc.splitTextToSize(
-      order.notes,
-      180
-    );
-  
-    doc.text(manufacturerNotes, 14, notesY + 6);
-  
-    notesY += 12 + (manufacturerNotes.length * 5);
-  }
+  let notesY = contentY + 10;
 
-  // ── PIE DE PÁGINA ──
-  // Calculamos Y dinámico para no pisar las observaciones
-  let footerY = 280;
-
-  if (order.customer_notes || order.notes) {
-    footerY = notesY + 8;
-  
-    if (footerY < 280) {
-      footerY = 280;
+  function ensureNotesSpace(requiredHeight) {
+    if (notesY + requiredHeight > contentBottom) {
+      doc.addPage();
+      notesY = 18;
     }
   }
-  
-  doc.setFontSize(8);
-  doc.setTextColor(120);
-  doc.text("SNB Representaciones - Sistema B2B", 14, footerY);
-  doc.text(`Generado el ${new Date().toLocaleDateString("es-AR")}`, 14, footerY + 5);
+
+  function renderOrderNote(title, content, titleColor) {
+    if (!content) return;
+
+    doc.setFontSize(10);
+    doc.setTextColor(...titleColor);
+
+    ensureNotesSpace(12);
+    doc.text(title, 14, notesY);
+    notesY += 6;
+
+    doc.setFontSize(9);
+    doc.setTextColor(80);
+
+    const lines = doc.splitTextToSize(String(content), 180);
+
+    for (const line of lines) {
+      ensureNotesSpace(5);
+      doc.text(line, 14, notesY);
+      notesY += 5;
+    }
+
+    notesY += 7;
+  }
+
+  renderOrderNote(
+    "Observaciones del cliente:",
+    order.customer_notes,
+    [80, 80, 80]
+  );
+
+  renderOrderNote(
+    "Descripción para el fabricante:",
+    order.notes,
+    [107, 20, 38]
+  );
+
+  // ── PIE DE PÁGINA EN TODAS LAS PÁGINAS ──
+  const totalPages = doc.internal.getNumberOfPages();
+
+  for (let page = 1; page <= totalPages; page++) {
+    doc.setPage(page);
+
+    doc.setDrawColor(200);
+    doc.setLineWidth(0.2);
+    doc.line(14, pageHeight - 16, 196, pageHeight - 16);
+
+    doc.setFontSize(8);
+    doc.setTextColor(120);
+
+    doc.text(
+      "SNB Representaciones - Sistema B2B",
+      14,
+      pageHeight - 10
+    );
+
+    doc.text(
+      `Generado el ${new Date().toLocaleDateString("es-AR")}`,
+      14,
+      pageHeight - 5
+    );
+  }
 
   // ── DESCARGA ──
   doc.save(`pedido-${order.id?.slice(0, 8)}.pdf`);
