@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { getUsers } from "../../services/adminUserService";
 
 import { getCompany, updateCompany, createCompany, deleteCompany } from "../../services/adminCompanyService";
 import { uploadLogo } from "../../services/uploadService";
@@ -37,8 +38,13 @@ export default function CompanyDetail() {
   const [logoFile, setLogoFile] = useState(null);
   const [toast, setToast] = useState("");
   const [saving, setSaving] = useState(false);
+  const [customers, setCustomers] = useState([]);
+  const [selectedCustomers, setSelectedCustomers] = useState([]);
+  const [loadingCustomers, setLoadingCustomers] = useState(false);
 
   useEffect(() => {
+    loadCustomers();
+  
     if (isEdit) {
       loadCompany();
     } else {
@@ -52,10 +58,31 @@ export default function CompanyDetail() {
       const response = await getCompany(id);
       setCompany(response.data);
       setForm(response.data);
+      setSelectedCustomers(
+        (response.data.customers || []).map(String)
+      );
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadCustomers() {
+    try {
+      setLoadingCustomers(true);
+  
+      const response = await getUsers();
+  
+      setCustomers(
+        (response?.data || []).filter(
+          user => user.role === "customer"
+        )
+      );
+    } catch (err) {
+      console.error("Error cargando clientes:", err);
+    } finally {
+      setLoadingCustomers(false);
     }
   }
 
@@ -82,7 +109,11 @@ export default function CompanyDetail() {
         finalLogoUrl = file_url;
       }
 
-      const updatedForm = { ...form, logo_url: finalLogoUrl };
+      const updatedForm = {
+        ...form,
+        logo_url: finalLogoUrl,
+        customers: selectedCustomers
+      };
 
       if (isEdit) {
         await updateCompany(id, updatedForm);
@@ -136,6 +167,7 @@ export default function CompanyDetail() {
   
       setCompany(updatedForm);
       setForm(updatedForm);
+      setSelectedCustomers(selectedCustomers);
   
       setToast(
         isActive
@@ -189,6 +221,9 @@ export default function CompanyDetail() {
                     onClick={() => {
                         if (isEdit) {
                           setForm(company);
+                          setSelectedCustomers(
+                            (company.customers || []).map(String)
+                          );
                           setEditing(false);
                         } else {
                           navigate(-1);
@@ -297,6 +332,82 @@ export default function CompanyDetail() {
         <Field label="Dirección" name="direccion" value={form.direccion} onChange={editing ? handleChange : undefined} />
         <Field label="Ciudad" name="ciudad" value={form.ciudad} onChange={editing ? handleChange : undefined} />
         <Field label="Provincia" name="provincia" value={form.provincia} onChange={editing ? handleChange : undefined} />
+      </div>
+
+      <div className="detail-card">
+        <h2>Clientes con acceso</h2>
+
+        {editing ? (
+          <>
+            <p className="customers-help">
+              Seleccioná qué clientes podrán ver esta empresa y acceder a su catálogo.
+            </p>
+
+            {loadingCustomers ? (
+              <p>Cargando clientes...</p>
+            ) : customers.length === 0 ? (
+              <p>No hay clientes activos disponibles.</p>
+            ) : (
+              <div className="company-customers-list">
+                {customers.map(customer => (
+                  <label
+                    key={customer.id}
+                    className="company-customer-option"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedCustomers.includes(String(customer.id))}
+                      onChange={e => {
+                        const customerId = String(customer.id);
+
+                        setSelectedCustomers(prev =>
+                          e.target.checked
+                            ? [...prev, customerId]
+                            : prev.filter(id => id !== customerId)
+                        );
+                      }}
+                    />
+
+                    <span>
+                      <strong>
+                        {customer.business_name || customer.full_name || customer.email}
+                      </strong>
+                      <small>{customer.email}</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+
+            <p className="customers-count">
+              {selectedCustomers.length} cliente(s) seleccionado(s)
+            </p>
+          </>
+        ) : (
+          <div className="company-customers-list">
+            {customers
+              .filter(customer =>
+                selectedCustomers.includes(String(customer.id))
+              )
+              .map(customer => (
+                <div
+                  key={customer.id}
+                  className="company-customer-option company-customer-readonly"
+                >
+                  <span>
+                    <strong>
+                      {customer.business_name || customer.full_name || customer.email}
+                    </strong>
+                    <small>{customer.email}</small>
+                  </span>
+                </div>
+              ))}
+
+            {selectedCustomers.length === 0 && (
+              <p>Esta empresa no tiene clientes asignados.</p>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="detail-card">

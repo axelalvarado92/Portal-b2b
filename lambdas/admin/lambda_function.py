@@ -652,6 +652,17 @@ def create_company(body):
         ])
 
         company_id = cur.fetchone()[0]
+
+        for customer_id in body.get("customers", []):
+            cur.execute("""
+                INSERT INTO user_companies (user_id, company_id)
+                SELECT id, %s
+                FROM users
+                WHERE id = %s
+                  AND role = 'customer'
+                ON CONFLICT DO NOTHING
+            """, [company_id, customer_id])
+        
         conn.commit()
 
         return created({
@@ -669,44 +680,77 @@ def create_company(body):
         conn.close()
 
 def update_company(company_id, body):
-
     conn = get_connection()
     cur = conn.cursor()
-    # CORRECCIÓN: Se agregó la coma faltante en la lista 'allowed'
+
     allowed = [
-        "name", "business_name", "tax_id", "logo_url", "description", 
+        "name", "business_name", "tax_id", "logo_url", "description",
         "contact_email", "is_active", "notification_emails", "whatsapp_phone",
-        "nombre_fantasia", "cuit", "condicion_fiscal", "direccion", 
-        "ciudad", "provincia", "telefono_oficina", "telefono_adicional", 
+        "nombre_fantasia", "cuit", "condicion_fiscal", "direccion",
+        "ciudad", "provincia", "telefono_oficina", "telefono_adicional",
         "mail_adicional",
         "promotion_enabled", "promotion_title", "promotion_description"
     ]
 
-    updates = []
-    args = []
+    try:
+        updates = []
+        args = []
 
-    for f in allowed:
-        if f in body:
-            updates.append(f"{f} = %s")
-            args.append(body[f])
+        for field in allowed:
+            if field in body:
+                updates.append(f"{field} = %s")
+                args.append(body[field])
 
-    args.append(company_id)
+        if updates:
+            args.append(company_id)
 
-    cur.execute(f"""
-        UPDATE companies SET {', '.join(updates)}
-        WHERE id = %s
-    """, args)
+            cur.execute(f"""
+                UPDATE companies
+                SET {', '.join(updates)}
+                WHERE id = %s
+            """, args)
 
-    conn.commit()
-    
-    if cur.rowcount == 0:
+            if cur.rowcount == 0:
+                conn.rollback()
+                return not_found("Empresa no encontrada", 404)
+
+        else:
+            cur.execute(
+                "SELECT id FROM companies WHERE id = %s",
+                [company_id]
+            )
+
+            if not cur.fetchone():
+                return not_found("Empresa no encontrada", 404)
+
+        if "customers" in body:
+            cur.execute("""
+                DELETE FROM user_companies
+                WHERE company_id = %s
+            """, [company_id])
+
+            for customer_id in body["customers"]:
+                cur.execute("""
+                    INSERT INTO user_companies (user_id, company_id)
+                    SELECT id, %s
+                    FROM users
+                    WHERE id = %s
+                      AND role = 'customer'
+                    ON CONFLICT DO NOTHING
+                """, [company_id, customer_id])
+
+        conn.commit()
+
+        return success({"message": "Empresa actualizada"})
+
+    except Exception:
+        conn.rollback()
+        traceback.print_exc()
+        return server_error("Error al actualizar la empresa")
+
+    finally:
         cur.close()
-        return not_found("Empresa no encontrada", 404)
-
-    cur.close()
-    conn.close()
-
-    return success({"message": "Empresa actualizada"})
+        conn.close()
 
 def get_company(company_id):
 
@@ -756,11 +800,21 @@ def get_company(company_id):
 
     row = cur.fetchone()
 
-    cur.close()
-    conn.close()  
-
     if not row:
+        cur.close()
+        conn.close()
         return not_found("Empresa no encontrada")
+    
+    cur.execute("""
+        SELECT user_id
+        FROM user_companies
+        WHERE company_id = %s
+    """, [company_id])
+    
+    customer_ids = [str(r[0]) for r in cur.fetchall()]
+    
+    cur.close()
+    conn.close()
 
     return success({
 
@@ -802,7 +856,8 @@ def get_company(company_id):
         
         "promotion_enabled": row[18],
         "promotion_title": row[19],
-        "promotion_description": row[20]
+        "promotion_description": row[20],
+        "customers": customer_ids
         
         })
 
