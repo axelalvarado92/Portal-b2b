@@ -48,6 +48,7 @@ cognito = boto3.client("cognito-idp")
 USER_POOL_ID = os.environ["USER_POOL_ID"]
 BUSINESS_NAME = os.environ["BUSINESS_NAME"]
 EMAIL_FROM = os.environ["EMAIL_FROM"]
+REPLY_TO_EMAIL = os.environ.get("REPLY_TO_EMAIL", "").strip()
 LOGIN_URL = os.environ["LOGIN_URL"]
 LOGO_URL = os.environ["LOGO_URL"]
 FORGOT_PASSWORD_URL = os.environ["FORGOT_PASSWORD_URL"]
@@ -2974,6 +2975,9 @@ def send_order_pdf(user, order_id):
         msg["Subject"] = f"Nuevo pedido {order_number} - {BUSINESS_NAME}"
         msg["From"] = EMAIL_FROM
         msg["To"] = contact_email
+        
+        if REPLY_TO_EMAIL:
+            msg["Reply-To"] = REPLY_TO_EMAIL
 
         html_body = f"""
         <html>
@@ -3628,14 +3632,247 @@ def confirm_forgot_password(body):
         "message": "Contraseña actualizada correctamente"
     })
 
+
+def process_ses_sns_event(event):
+    """
+    Procesa notificaciones SES recibidas mediante SNS.
+    Registra un evento por destinatario y evita duplicados.
+    """
+
+    records = event.get("Records", [])
+
+    conn = None
+    cur = None
+
+    try:
+        conn = get_connection()
+        cur = conn.cursor()
+
+        for record in records:
+            if record.get("EventSource") != "aws:sns":
+                continue
+
+            message_raw = record.get("Sns", {}).get("Message")
+
+            if not message_raw:
+                raise ValueError("SNS record sin Message")
+
+            ses_event = json.loads(message_raw)
+
+            event_type = (
+                ses_event.get("eventType")
+                or ses_event.get("notificationType")
+            )
+
+            if not event_type:
+                raise ValueError("Evento SES sin eventType")
+
+            event_type = event_type.upper()
+
+            supported_events = {
+                "SEND",
+                "DELIVERY",
+                "BOUNCE",
+                "COMPLAINT",
+                "REJECT",
+            }
+
+            if event_type not in supported_events:
+                print(f"Evento SES ignorado: {event_type}")
+                continue
+
+            mail = ses_event.get("mail", {})
+            ses_message_id = mail.get("messageId")
+
+            if not ses_message_id:
+                raise ValueError("Evento SES sin messageId")
+
+            tags = mail.get("tags", {})
+            order_id_values = tags.get("order_id", [])
+
+            if isinstance(order_id_values, list):
+                order_id = order_id_values[0] if order_id_values else None
+            else:
+                order_id = order_id_values
+
+            if not order_id:
+                print(
+                    f"Evento SES {ses_message_id} sin tag order_id. "
+                    "No se registra."
+                )
+                continue
+
+            event_data = ses_event.get(event_type.lower(), {})
+
+            event_at = (
+                event_data.get("timestamp")
+                or mail.get("timestamp")
+            )
+
+            if not event_at:
+                raise ValueError(
+                    f"Evento SES {event_type} sin timestamp"
+                )
+
+            recipients = []
+
+            if event_type == "DELIVERY":
+                recipients = event_data.get("recipients", [])
+
+            elif event_type == "BOUNCE":
+                recipients = [
+                    item.get("emailAddress")
+                    for item in event_data.get("bouncedRecipients", [])
+                ]
+
+            elif event_type == "COMPLAINT":
+                recipients = [
+                    item.get("emailAddress")
+                    for item in event_data.get("complainedRecipients", [])
+                ]
+
+            if not recipients:
+                recipients = mail.get("destination", [])
+
+            recipients = [
+                email.strip()
+                for email in recipients
+                if isinstance(email, str) and email.strip()
+            ]
+
+            if not recipients:
+                raise ValueError(
+                    f"Evento SES {event_type} sin destinatarios"
+                )
+
+            details_json = json.dumps(ses_event, default=str)
+
+            for recipient_email in recipients:
+                cur.execute(
+                    """
+                    INSERT INTO order_email_events (
+                        order_id,
+                        ses_message_id,
+                        event_type,
+                        recipient_email,
+                        event_at,
+                        details
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+                    ON CONFLICT (
+                        ses_message_id,
+                        event_type,
+                        event_at,
+                        recipient_email
+                    )
+                    DO NOTHING
+                    """,
+                    (
+                        order_id,
+                        ses_message_id,
+                        event_type,
+                        recipient_email,
+                        event_at,
+                        details_json,
+                    )
+                )
+
+        conn.commit()
+        print("Eventos SES procesados correctamente.")
+
+    except Exception:
+        if conn:
+            conn.rollback()
+
+        print("Error procesando evento SNS/SES:")
+        print(traceback.format_exc())
+        raise
+
+    finally:
+        if cur:
+            cur.close()
+
+        if conn:
+            conn.close()
+
+
+def get_order_email_events(order_id):
+    conn = get_connection()
+    cur = conn.cursor()
+
+    try:
+        cur.execute(
+            """
+            SELECT
+                id,
+                ses_message_id,
+                event_type,
+                recipient_email,
+                event_at,
+                details
+            FROM order_email_events
+            WHERE order_id = %s
+            ORDER BY event_at ASC, id ASC
+            """,
+            [order_id]
+        )
+
+        rows = cur.fetchall()
+
+        events = []
+
+        for row in rows:
+            details = row[5]
+
+            if isinstance(details, str):
+                try:
+                    details = json.loads(details)
+                except json.JSONDecodeError:
+                    details = {}
+
+            events.append({
+                "id": row[0],
+                "ses_message_id": row[1],
+                "event_type": row[2],
+                "recipient_email": row[3],
+                "event_at": row[4],
+                "details": details or {},
+            })
+
+        return success({
+            "order_id": str(order_id),
+            "events": events,
+        })
+
+    except Exception:
+        print(traceback.format_exc())
+        return server_error()
+
+    finally:
+        cur.close()
+        conn.close()
+
 # =========================================================
 # HANDLER PRINCIPAL
 # =========================================================
 
 def handler(event, context):
 
+    # SNS -> SES tracking
+    if isinstance(event, dict) and any(
+        record.get("EventSource") == "aws:sns"
+        for record in event.get("Records", [])
+    ):
+        process_ses_sns_event(event)
+
+        return {
+            "statusCode": 200,
+            "body": "SNS event processed"
+        }
+
+    # API Gateway -> rutas HTTP existentes
     print(f"DEBUG: Evento completo recibido: {json.dumps(event)}")
-    
+
     method = event["requestContext"]["http"]["method"]
     path = event["requestContext"]["http"]["path"]
 
@@ -3755,6 +3992,13 @@ def handler(event, context):
 
             if method == "GET" and resource_id and path.endswith("/history"):
                 return get_order_admin_history(resource_id)
+
+            if (
+                method == "GET"
+                and resource_id
+                and path.endswith("/email-events")
+            ):
+                return get_order_email_events(resource_id)
             
             if method == "GET" and resource_id:
                 return get_order_admin(resource_id)

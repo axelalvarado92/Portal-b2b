@@ -282,7 +282,7 @@ export default function LandingHero({ telefono, email, onContacto }) {
             {/* Video de fondo — detrás de todo el contenido */}
             <video
               className="lh-intro__video"
-              src="/assets/video-snb.mp4"
+              src="/assets/video-snb-optimized.mp4"
               autoPlay
               loop
               muted
@@ -311,7 +311,7 @@ export default function LandingHero({ telefono, email, onContacto }) {
           {/* CAPA 1: FOTOGRAFÍA DE FONDO */}
           <div className="lh-party-background">
             <img
-              src="/assets/fiesta-neon.jpg"
+              src="/assets/fiesta-neon-optimized.webp"
               alt="Ambientación de fiesta con luces y decoración"
             />
           </div>

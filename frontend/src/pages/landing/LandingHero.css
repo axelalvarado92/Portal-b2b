@@ -67,7 +67,8 @@
 
   padding: 140px 12% 100px;
 
-  /* Sin background propio — el video ocupa el fondo */
+  /* Fondo de respaldo mientras carga el primer fotograma del video */
+  background-color: #171016;
   overflow: hidden;
 }
 

@@ -266,6 +266,7 @@ module "lambda_admin" {
     LOGO_URL            = var.logo_url
     FORGOT_PASSWORD_URL = var.forgot_password_url
     LOGO_INITIALS       = var.logo_initials
+    REPLY_TO_EMAIL      = var.admin_email
   }
 }
 
@@ -721,6 +722,7 @@ module "apigateway" {
         { method = "POST", path = "/admin/orders/{id}/send-pdf", protected = true },
         { method = "POST", path = "/admin/orders", protected = true },
         { method = "GET", path = "/admin/orders/{id}/history", protected = true },
+        { method = "GET", path = "/admin/orders/{id}/email-events", protected = true },
         { method = "PATCH", path = "/admin/orders/{id}/edit", protected = true },
         { method = "GET", path = "/admin/account-requests", protected = true },
         { method = "POST", path = "/admin/account-requests/{id}/accept", protected = true },

@@ -122,3 +122,8 @@ variable "logo_initials" {
   description = "Iniciales del logo"
   type        = string
 }
+
+variable "admin_email" {
+  description = "Email personal"
+  type        = string
+}

@@ -4,6 +4,7 @@ import {
   getAdminOrders,
   getAdminOrder,
   getAdminOrderHistory,
+  getAdminOrderEmailEvents,
   updateAdminOrderStatus,
   updateAdminOrder,
   sendOrderPDFByEmail,
@@ -140,6 +141,10 @@ export default function OrdersAdmin() {
   const [showProductModal, setShowProductModal] = useState(false);
   const [showProductConfigModal, setShowProductConfigModal] = useState(false);
   const [productSearch, setProductSearch] = useState("");
+
+  const [emailEvents, setEmailEvents] = useState([]);
+  const [loadingEmailEvents, setLoadingEmailEvents] = useState(false);
+  const [emailEventsError, setEmailEventsError] = useState("");
   
   
   
@@ -223,6 +228,9 @@ export default function OrdersAdmin() {
     setHistoryError("");
     setLoadingHistory(true);
     setShowHistoryModal(false);
+    setEmailEvents([]);
+    setEmailEventsError("");
+    loadEmailEvents(orderId);
   
     try {
       const [orderResponse, historyResponse] = await Promise.all([
@@ -778,6 +786,23 @@ export default function OrdersAdmin() {
     }
   }
 
+  async function loadEmailEvents(orderId) {
+    if (!orderId) return;
+  
+    try {
+      setLoadingEmailEvents(true);
+      setEmailEventsError("");
+  
+      const response = await getAdminOrderEmailEvents(orderId);
+  
+      setEmailEvents(response?.data?.events || []);
+    } catch (error) {
+      console.error("Error al cargar seguimiento del email:", error);
+      setEmailEventsError("No se pudo cargar el seguimiento del email.");
+    } finally {
+      setLoadingEmailEvents(false);
+    }
+  }
 
   async function handleSendEmail() {
     if (!selectedOrder) return;
@@ -785,6 +810,7 @@ export default function OrdersAdmin() {
     try {
       await sendOrderPDFByEmail(selectedOrder.id);
       setEmailToast("✓ Email enviado a la empresa");
+      await loadEmailEvents(selectedOrder.id);
     } catch (err) {
       console.error(err);
       setEmailToast("✗ Error al enviar email");
@@ -1369,6 +1395,62 @@ export default function OrdersAdmin() {
             </div>
           )}
         
+          <div className="email-tracking">
+            <div className="email-tracking-header">
+              <h3>Seguimiento del correo</h3>
+          
+              <button
+                type="button"
+                className="snb-btn-secondary"
+                onClick={() => loadEmailEvents(selectedOrder.id)}
+                disabled={loadingEmailEvents}
+              >
+                {loadingEmailEvents ? "Actualizando..." : "Actualizar"}
+              </button>
+            </div>
+          
+            {loadingEmailEvents && emailEvents.length === 0 && (
+              <p>Cargando eventos...</p>
+            )}
+          
+            {emailEventsError && (
+              <p className="email-tracking-error">{emailEventsError}</p>
+            )}
+          
+            {!loadingEmailEvents && !emailEventsError && emailEvents.length === 0 && (
+              <p className="email-tracking-empty">
+                Todavía no hay eventos registrados para este pedido.
+              </p>
+            )}
+          
+            {emailEvents.length > 0 && (
+              <div className="email-tracking-list">
+                {[...emailEvents].reverse().map((event) => {
+                  const labels = {
+                    SEND: "Enviado por SES",
+                    DELIVERY: "Entregado al servidor destinatario",
+                    BOUNCE: "Correo rebotado",
+                    COMPLAINT: "Reportado como spam",
+                    REJECT: "Rechazado por SES",
+                  };
+          
+                  return (
+                    <div className="email-tracking-event" key={event.id}>
+                      <strong>
+                        {labels[event.event_type] || event.event_type}
+                      </strong>
+          
+                      <span>{event.recipient_email}</span>
+          
+                      <small>
+                        {new Date(event.event_at).toLocaleString("es-AR")}
+                      </small>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
           
           <div style={{ margin: "24px 0" }}>
             <button

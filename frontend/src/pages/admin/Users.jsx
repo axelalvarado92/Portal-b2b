@@ -85,6 +85,7 @@ export default function Users() {
   const [editTelefonoOficina, setEditTelefonoOficina] = useState("");
   const [editTelefonoAdicional, setEditTelefonoAdicional] = useState("");
   const [editMailAdicional, setEditMailAdicional] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
 
   // 3. Cargamos tanto los usuarios como las empresas de administración en paralelo
   async function loadInitialData() {
@@ -352,9 +353,18 @@ export default function Users() {
     }, 100);
   }
   
-  const filteredUsers = users.filter(user => 
-    activeTab === "actives" ? user.is_active : !user.is_active
-  );
+  const normalizedSearch = searchTerm.trim().toLowerCase();
+
+  const filteredUsers = users.filter(user => {
+    const matchesTab =
+      activeTab === "actives" ? user.is_active : !user.is_active;
+  
+    const matchesSearch =
+      (user.full_name || "").toLowerCase().includes(normalizedSearch) ||
+      (user.business_name || "").toLowerCase().includes(normalizedSearch);
+  
+    return matchesTab && matchesSearch;
+  });
 
   if (loading) {
     return <div className="users-loading">Cargando datos de administración...</div>;
@@ -775,6 +785,16 @@ export default function Users() {
         >
           Eliminados
         </button>
+      </div>
+
+      <div className="users-search">
+        <input
+          type="text"
+          className="form-input"
+          placeholder="Buscar por nombre o razón social..."
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+        />
       </div>
 
       {/* TABLA DE USUARIOS */}

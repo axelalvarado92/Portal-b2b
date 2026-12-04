@@ -46,3 +46,10 @@ export async function createAdminOrder(data) {
   return response.data;
 }
 
+export async function getAdminOrderEmailEvents(orderId) {
+  const response = await api.get(
+    `/admin/orders/${orderId}/email-events`
+  );
+
+  return response.data;
+}

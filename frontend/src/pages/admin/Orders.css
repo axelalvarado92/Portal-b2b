@@ -1180,3 +1180,75 @@
   }
 }
 
+.email-tracking {
+  margin: 24px 0;
+  padding: 18px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fafafa;
+}
+
+.email-tracking-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.email-tracking-header h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.email-tracking-empty,
+.email-tracking-error {
+  font-size: 14px;
+  color: #6b7280;
+}
+
+.email-tracking-error {
+  color: #b91c1c;
+}
+
+.email-tracking-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.email-tracking-event {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  background: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.email-tracking-event strong {
+  font-size: 14px;
+  color: #111827;
+}
+
+.email-tracking-event span {
+  font-size: 13px;
+  color: #4b5563;
+}
+
+.email-tracking-event small {
+  font-size: 12px;
+  color: #9ca3af;
+}
+
+.users-search {
+  margin: 16px 0;
+}
+
+.users-search input {
+  width: 100%;
+  max-width: 450px;
+  box-sizing: border-box;
+}
+
