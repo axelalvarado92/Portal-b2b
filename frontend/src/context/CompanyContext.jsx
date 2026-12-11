@@ -1,52 +1,36 @@
-import {
-  createContext,
-  useContext,
-  useState,
-  useEffect,
-} from "react";
+import { useState, useEffect } from "react";
+import { getCompanies } from "../services/companyService";
+import { useAuth } from "./useAuth";
+import { CompanyContext } from "./CompanyContextValue";
 
-import {
-  getCompanies,
-} from "../services/companyService";
-
-import { useAuth } from "./AuthContext";
-
-const CompanyContext = createContext();
-
-export function CompanyProvider({
-  children,
-}) {
-
+export function CompanyProvider({ children }) {
   const { token } = useAuth();
 
-  const [companies, setCompanies] =
-    useState([]);
-
-  const [
-    selectedCompany,
-    setSelectedCompany,
-  ] = useState(null);
-
-  const [loading, setLoading] =
-    useState(true);
+  const [companies, setCompanies] = useState([]);
+  const [selectedCompany, setSelectedCompany] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-
-    if (!token) {
-      setCompanies([]);
-      setSelectedCompany(null);
-      setLoading(false);
-      return;
-    }
-  
     async function loadCompanies() {
+      if (!token) {
+        setCompanies([]);
+        setSelectedCompany(null);
+        setLoading(false);
+        return;
+      }
+
       try {
         setLoading(true);
+
         const response = await getCompanies();
         const companyList = response.data || [];
+
         setCompanies(companyList);
+
         if (companyList.length > 0) {
           setSelectedCompany(companyList[0]);
+        } else {
+          setSelectedCompany(null);
         }
       } catch (err) {
         console.error("COMPANY ERROR", err);
@@ -54,9 +38,8 @@ export function CompanyProvider({
         setLoading(false);
       }
     }
-  
-    loadCompanies();
-  
+
+    void Promise.resolve().then(loadCompanies);
   }, [token]);
 
   return (
@@ -70,11 +53,5 @@ export function CompanyProvider({
     >
       {children}
     </CompanyContext.Provider>
-  );
-}
-
-export function useCompany() {
-  return useContext(
-    CompanyContext
   );
 }

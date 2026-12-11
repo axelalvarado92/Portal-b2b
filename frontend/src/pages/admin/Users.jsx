@@ -1,12 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import "./Users.css";
 
 import {
-  getUsers,
-  createUser,
-  updateUser,
-  toggleUserStatus,
-} from "../../services/adminUserService";
+    getUsers,
+    createUser,
+    updateUser,
+  } from "../../services/adminUserService";
 import { getCompanies as getAdminCompanies } from "../../services/adminCompanyService";
 import ConfirmDeleteModal from "../../components/ConfirmDeleteModal";
 
@@ -88,15 +87,24 @@ export default function Users() {
   const [searchTerm, setSearchTerm] = useState("");
 
   // 3. Cargamos tanto los usuarios como las empresas de administración en paralelo
-  async function loadInitialData() {
+  const loadInitialData = useCallback(async () => {
     try {
       setLoading(true);
+  
       const [usersResponse, companiesResponse] = await Promise.all([
         getUsers(),
-        getAdminCompanies(), // Llama a /admin/companies
+        getAdminCompanies(),
       ]);
-
-      setUsers(usersResponse.data || []);
+  
+      const usersList = usersResponse.data || [];
+      setUsers(usersList);
+  
+      setSelectedUser((current) => {
+        if (!current) return null;
+  
+        return usersList.find((user) => user.id === current.id) || null;
+      });
+  
       const companiesList = companiesResponse.data || companiesResponse || [];
       setAllCompanies(companiesList);
     } catch (err) {
@@ -104,21 +112,11 @@ export default function Users() {
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    loadInitialData();
   }, []);
 
-  // Sincronizar selectedUser cuando users cambia (ej: después de editar)
   useEffect(() => {
-    if (selectedUser) {
-      const updated = users.find((u) => u.id === selectedUser.id);
-      if (updated) {
-        setSelectedUser(updated);
-      }
-    }
-  }, [users]);
+    void Promise.resolve().then(loadInitialData);
+  }, [loadInitialData]);  
 
   
   async function handleCreateUser() {
@@ -289,21 +287,6 @@ export default function Users() {
     }
   }
 
-  async function handleToggleUser(user) {
-    try {
-      await toggleUserStatus(user.id, !user.is_active);
-      await loadInitialData();
-  
-      // Actualizamos editingUser si es el mismo usuario
-      if (editingUser?.id === user.id) {
-        setEditingUser(prev => ({ ...prev, is_active: !prev.is_active }));
-      }
-  
-    } catch (err) {
-      console.error(err);
-    }
-  }
-
   async function handleRestoreUser(user) {
     try {
       await updateUser(user.id, { is_active: true });
@@ -355,16 +338,24 @@ export default function Users() {
   
   const normalizedSearch = searchTerm.trim().toLowerCase();
 
-  const filteredUsers = users.filter(user => {
-    const matchesTab =
-      activeTab === "actives" ? user.is_active : !user.is_active;
+  const filteredUsers = users
+    .filter(user => {
+      const matchesTab =
+        activeTab === "actives" ? user.is_active : !user.is_active;
   
-    const matchesSearch =
-      (user.full_name || "").toLowerCase().includes(normalizedSearch) ||
-      (user.business_name || "").toLowerCase().includes(normalizedSearch);
+      const matchesSearch =
+        (user.full_name || "").toLowerCase().includes(normalizedSearch) ||
+        (user.business_name || "").toLowerCase().includes(normalizedSearch);
   
-    return matchesTab && matchesSearch;
-  });
+      return matchesTab && matchesSearch;
+    })
+    .sort((a, b) =>
+      (a.full_name || "").localeCompare(
+        b.full_name || "",
+        "es",
+        { sensitivity: "base" }
+      )
+    );
 
   if (loading) {
     return <div className="users-loading">Cargando datos de administración...</div>;
@@ -1055,9 +1046,18 @@ export default function Users() {
                 className="btn-primary"
                 onClick={async () => {
                   const text = [
+                    "SNB REPRESENTACIONES COMERCIALES",
+                    "",
+                    "Ya se encuentra habilitado tu acceso al portal de clientes.",
+                    "",
+                    "Portal: https://snbrepresentaciones.com.ar",
                     `Nombre: ${createdCredentials.full_name || ""}`,
-                    `Email: ${createdCredentials.email}`,
+                    `Usuario: ${createdCredentials.email}`,
                     `Contraseña temporal: ${createdCredentials.temporary_password}`,
+                    "",
+                    "Al ingresar por primera vez, el sistema te solicitará cambiar la contraseña por una personal.",
+                    "",
+                    "Te recomendamos guardar tus nuevas credenciales para futuros ingresos.",
                   ].join("\n");
       
                   try {

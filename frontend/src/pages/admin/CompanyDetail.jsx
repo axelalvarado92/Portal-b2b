@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { getUsers } from "../../services/adminUserService";
 
-import { getCompany, updateCompany, createCompany, deleteCompany } from "../../services/adminCompanyService";
+import { getCompany, updateCompany, createCompany } from "../../services/adminCompanyService";
 import { uploadLogo } from "../../services/uploadService";
 
 import "./CompanyDetail.css";
@@ -42,17 +42,7 @@ export default function CompanyDetail() {
   const [selectedCustomers, setSelectedCustomers] = useState([]);
   const [loadingCustomers, setLoadingCustomers] = useState(false);
 
-  useEffect(() => {
-    loadCustomers();
-  
-    if (isEdit) {
-      loadCompany();
-    } else {
-      setLoading(false);
-    }
-  }, [id]);
-
-  async function loadCompany() {
+  const loadCompany = useCallback(async () => {
     try {
       setLoading(true);
       const response = await getCompany(id);
@@ -66,9 +56,9 @@ export default function CompanyDetail() {
     } finally {
       setLoading(false);
     }
-  }
-
-  async function loadCustomers() {
+  }, [id]);
+  
+  const loadCustomers = useCallback(async () => {
     try {
       setLoadingCustomers(true);
   
@@ -84,7 +74,19 @@ export default function CompanyDetail() {
     } finally {
       setLoadingCustomers(false);
     }
-  }
+  }, []);
+  
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      loadCustomers();
+  
+      if (isEdit) {
+        loadCompany();
+      } else {
+        setLoading(false);
+      }
+    });
+  }, [isEdit, loadCompany, loadCustomers]);
 
   async function saveCompany() {
     if (!form.name || !form.name.trim()) {

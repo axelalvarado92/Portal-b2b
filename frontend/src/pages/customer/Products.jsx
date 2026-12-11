@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "react-router-dom";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import {
   getProducts,
   getAllProducts,
@@ -7,7 +7,7 @@ import {
 import { generateCatalogPdf } from "../../utils/catalogPdf";
 import { getCompany } from "../../services/companyService";
 import { addToCart } from "../../services/cartService";
-import { useCart } from "../../context/CartContext";
+import { useCart } from "../../context/UseCart";
 import "./Products.css";
 
 export default function Products() {
@@ -22,7 +22,6 @@ export default function Products() {
   const [searchQuery, setSearchQuery] = useState("");
   const [toast, setToast] = useState("");
   const [searching, setSearching] = useState(false);
-  const isFirstLoad = useRef(true);
   const [quantities, setQuantities] = useState({});
 
   const [page, setPage] = useState(1);
@@ -32,7 +31,7 @@ export default function Products() {
   const [downloadingCatalog, setDownloadingCatalog] = useState(false);
 
   useEffect(() => {
-    setPage(1);
+    void Promise.resolve().then(() => setPage(1));
   }, [companyId, search]);
 
   useEffect(() => {
@@ -53,12 +52,12 @@ export default function Products() {
   }
 
   useEffect(() => {
-    if (!companyId) {
-      setCompany(null);
-      return;
-    }
-
     async function loadCompany() {
+      if (!companyId) {
+        setCompany(null);
+        return;
+      }
+  
       try {
         const response = await getCompany(companyId);
         setCompany(response.data);
@@ -67,52 +66,41 @@ export default function Products() {
         setCompany(null);
       }
     }
-
-    loadCompany();
+  
+    void Promise.resolve().then(loadCompany);
   }, [companyId]);
 
   useEffect(() => {
-    if (!companyId || !company) {
-      return;
-    }
-  
-    if (isExternalCatalog(company)) {
-      setProducts([]);
-      setTotalPages(1);
-      setLoading(false);
-      setSearching(false);
-      isFirstLoad.current = false;
-      return;
-    }
-  
     async function loadProducts() {
+      if (!companyId || !company) return;
+  
+      if (isExternalCatalog(company)) {
+        setProducts([]);
+        setTotalPages(1);
+        setLoading(false);
+        setSearching(false);
+        return;
+      }
+  
       try {
-        if (isFirstLoad.current) {
-          setLoading(true);
-        } else {
-          setSearching(true);
-        }
+        setSearching(true);
   
         const response = await getProducts(companyId, page, 20, searchQuery);
-  
         const payload = response.data;
   
         console.log("DEBUG getProducts response:", response.data);
   
         setProducts(payload.items || []);
         setTotalPages(payload.total_pages || 1);
-  
       } catch (err) {
         console.error(err);
       } finally {
         setLoading(false);
         setSearching(false);
-        isFirstLoad.current = false;
       }
     }
   
-    loadProducts();
-  
+    void Promise.resolve().then(loadProducts);
   }, [companyId, company, page, searchQuery]);
 
   async function handleAddToCart(product) {
@@ -191,7 +179,7 @@ export default function Products() {
     pages.push(i);
   }
 
-  if (loading && isFirstLoad.current) {
+  if (loading) {
     return <p className="catalog-loading">Cargando productos...</p>;
   }
 

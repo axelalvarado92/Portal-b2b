@@ -1,5 +1,5 @@
 import { Outlet, Link, useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 import logoSNB from "../assets/logo-snb.png"; // Importa el logo
 import "./AdminLayout.css"; // Crearemos este archivo
 

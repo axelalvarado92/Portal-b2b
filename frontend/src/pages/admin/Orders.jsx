@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { ClipboardList, History, CheckCircle2 } from "lucide-react";
 import {
   getAdminOrders,
@@ -13,7 +13,7 @@ import {
 } from "../../services/adminOrdersService";
 import { getUsers } from "../../services/adminUserService";
 import "./Orders.css";
-import { getProducts, getProduct } from "../../services/adminProductService";
+import { getProducts } from "../../services/adminProductService";
 
 const NOTES_MAX_LENGTH = 1000;
 
@@ -131,7 +131,6 @@ export default function OrdersAdmin() {
 
   const [availableProducts, setAvailableProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(false);
-  const [selectedProductId, setSelectedProductId] = useState("");
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [selectedVariantId, setSelectedVariantId] = useState("");
   const [newItemQuantity, setNewItemQuantity] = useState(1);
@@ -165,7 +164,7 @@ export default function OrdersAdmin() {
     }
   }, [selectedOrder, isEditingOrder]);
 
-  async function loadOrders() {
+  const loadOrders = useCallback(async () => {
     try {
       setLoading(true);
       const response = await getAdminOrders();
@@ -175,11 +174,11 @@ export default function OrdersAdmin() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    loadOrders();
-  }, []);
+    void Promise.resolve().then(loadOrders);
+  }, [loadOrders]);
 
   async function handleOpenCreateOrder() {
     try {
@@ -217,7 +216,6 @@ export default function OrdersAdmin() {
     setProductCompanyId("");
     setAvailableProducts([]);
     setSelectedProduct(null);
-    setSelectedProductId("");
     setSelectedVariantId("");
     setShowProductModal(false);
     setShowProductConfigModal(false);
@@ -402,7 +400,6 @@ export default function OrdersAdmin() {
     }))
   );
   
-    setSelectedProductId("");
     setSelectedProduct(null);
     setSelectedVariantId("");
     setNewItemQuantity(1);
@@ -463,7 +460,6 @@ export default function OrdersAdmin() {
     }
   
     setProductCompanyId(companyId);
-    setSelectedProductId("");
     setSelectedProduct(null);
     setSelectedVariantId("");
     setNewItemQuantity(1);
@@ -478,7 +474,6 @@ export default function OrdersAdmin() {
   function handleCloseProductModal() {
     setShowProductModal(false);
     setShowProductConfigModal(false);
-    setSelectedProductId("");
     setSelectedProduct(null);
     setSelectedVariantId("");
     setNewItemQuantity(1);
@@ -486,7 +481,6 @@ export default function OrdersAdmin() {
   
   function handleCloseProductConfigModal() {
     setShowProductConfigModal(false);
-    setSelectedProductId("");
     setSelectedProduct(null);
     setSelectedVariantId("");
     setNewItemQuantity(1);
@@ -2034,7 +2028,6 @@ export default function OrdersAdmin() {
                         (variant) => variant.is_active !== false
                       );
                     
-                      setSelectedProductId(product.id);
                       setSelectedProduct(product);
                       setSelectedVariantId(
                         product.has_variants

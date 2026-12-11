@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   getProducts,
@@ -13,13 +13,13 @@ export default function AdminProducts() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [companies, setCompanies] = useState([]);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState("");
   const [searching, setSearching] = useState(false);
   const isFirstLoad = useRef(true);
+  const [initialLoading, setInitialLoading] = useState(true);
 
   
   // Paginación y filtros
@@ -32,17 +32,14 @@ export default function AdminProducts() {
   const [sortBy, setSortBy] = useState("default");
 
   // Estados de formularios
-  const [showForm, setShowForm] = useState(false);
   const [showImportForm, setShowImportForm] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [excelFile, setExcelFile] = useState(null);
 
   // Cargar productos
-  async function loadProducts() {
+  const loadProducts = useCallback(async () => {
     try {
       if (isFirstLoad.current) {
-        setLoading(true);
-      } else {
         setSearching(true);
       }
   
@@ -65,11 +62,11 @@ export default function AdminProducts() {
       setProducts([]);
       setTotalPages(1);
     } finally {
-      setLoading(false);
       setSearching(false);
+      setInitialLoading(false);
       isFirstLoad.current = false;
     }
-  }
+  }, [filterCompany, page, search]);
 
 // Cargar empresas - INDEPENDIENTE
   async function loadCompanies() {
@@ -89,13 +86,15 @@ export default function AdminProducts() {
       setCompanies([]);
     }
   }
-
-  useEffect(() => { loadCompanies(); }, []); // Solo una vez al montar
-
+  
+  // Efecto de empresas
   useEffect(() => {
-    if (isFirstLoad.current) {
-      return;
-    }
+    void Promise.resolve().then(loadCompanies);
+  }, []);
+  
+  // Efecto de búsqueda
+  useEffect(() => {
+    if (isFirstLoad.current) return;
   
     const timeout = setTimeout(() => {
       setSearch(searchInput);
@@ -105,6 +104,7 @@ export default function AdminProducts() {
     return () => clearTimeout(timeout);
   }, [searchInput]);
 
+  // Efecto de paginación y filtros
   useEffect(() => {
     const params = new URLSearchParams();
   
@@ -115,7 +115,7 @@ export default function AdminProducts() {
     }
   
     setSearchParams(params, { replace: true });
-  }, [page, filterCompany]);
+  }, [page, filterCompany, setSearchParams]);
 
   function handleExcelSelected(e) {
     const file = e.target.files?.[0];
@@ -148,7 +148,7 @@ export default function AdminProducts() {
       const { upload_url, s3_key } = presigned;
   
       // 2. Subir archivo a S3
-      const uploadRes = await fetch(upload_url, {
+      await fetch(upload_url, {
         method: "PUT",
         headers: {
           "Content-Type": "application/octet-stream"
@@ -179,8 +179,11 @@ export default function AdminProducts() {
       }, 2500);
     }
   }
-
-  useEffect(() => { loadProducts(); }, [page, filterCompany, search]);
+  
+  // Efecto de carga de productos
+  useEffect(() => {
+    void Promise.resolve().then(loadProducts);
+  }, [loadProducts]);
 
   // Lógica de filtrado y ordenamiento en cliente (similar a customer)
   let processedProducts = products;
@@ -190,7 +193,9 @@ export default function AdminProducts() {
 
   // ... (aquí mantén tu lógica de handleProcessImport y otros handlers)
 
-  if (loading && isFirstLoad.current) return <p className="catalog-loading">Cargando catálogo administrativo...</p>;
+  if (initialLoading) {
+    return <p className="catalog-loading">Cargando catálogo administrativo...</p>;
+  }
 
   return (
     <div className="catalog-wrapper">

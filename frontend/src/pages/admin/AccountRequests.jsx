@@ -81,8 +81,10 @@ export function AccountRequests() {
   }
 
   useEffect(() => {
-    loadRequests();
-    loadCompanies();
+    void Promise.resolve().then(() => {
+      loadRequests();
+      loadCompanies();
+    });
   }, []);
 
   const handleReject = async (id) => {

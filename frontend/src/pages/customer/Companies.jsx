@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getCompanies } from "../../services/companyService";
@@ -12,29 +12,20 @@ export default function Companies() {
   const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    loadCompanies();
-  }, []);
-
-  async function loadCompanies() {
-
+  const loadCompanies = useCallback(async () => {
     try {
-
       const response = await getCompanies();
-
       setCompanies(response.data || []);
-
     } catch (err) {
-
       console.error(err);
-
     } finally {
-
       setLoading(false);
-
     }
-
-  }
+  }, []);
+  
+  useEffect(() => {
+    void Promise.resolve().then(loadCompanies);
+  }, [loadCompanies]);
 
   if (loading) {
     return <div>Cargando proveedores...</div>;

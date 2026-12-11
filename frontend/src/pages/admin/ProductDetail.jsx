@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useNavigate, useParams, useLocation } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { uploadLogo } from "../../services/uploadService";
 import { updateProduct, getProduct, createProduct } from "../../services/adminProductService";
 import { getCompanies } from "../../services/adminCompanyService";
@@ -7,10 +7,8 @@ import "../customer/ProductDetail.css";
 
 export default function AdminProductDetail() {
   const { id } = useParams();
-  const isCreate = id === "new";
   const isEdit = id && id !== "new";
   const navigate = useNavigate();
-  const location = useLocation();
   const [companies, setCompanies] = useState([]);
   
   const [loading, setLoading] = useState(true);
@@ -56,21 +54,15 @@ export default function AdminProductDetail() {
   
   const [imageFile, setImageFile] = useState(null);
 
-  useEffect(() => {
-    if (isEdit) {
-      loadProduct();
-    } else {
-      setLoading(false);
-    }
-  }, [id]);
-
-  async function loadProduct() {
+  const loadProduct = useCallback(async () => {
     try {
       setLoading(true);
       const response = await getProduct(id);
-      
-      const p = response.data.products 
-        ? response.data.products.find(item => String(item.id) === String(id)) 
+  
+      const p = response.data.products
+        ? response.data.products.find(
+            item => String(item.id) === String(id)
+          )
         : response.data;
   
       if (!p) throw new Error("Producto no encontrado");
@@ -84,24 +76,28 @@ export default function AdminProductDetail() {
         description: p.description || "",
         image_url: p.image_url || "",
         company_id: p.company_id || "",
-      
         has_variants: p.has_variants === true,
-      
         variants: p.variants || [],
-      
         attributes: {
           ...(p.attributes || {}),
           has_variants: p.has_variants === true,
           variant_groups: p.attributes?.variant_groups || []
         }
       });
-
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
     }
-  }
+  }, [id]);
+  
+  useEffect(() => {
+    if (isEdit) {
+      void Promise.resolve().then(loadProduct);
+    } else {
+      void Promise.resolve().then(() => setLoading(false));
+    }
+  }, [isEdit, loadProduct]);
 
   function handleImageChange(e) {
     const file = e.target.files[0];

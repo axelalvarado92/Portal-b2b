@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getAllCarts, updateCartItem, deleteCartItem, clearCart } from "../../services/cartService";
 import { createOrder } from "../../services/ordersService";
-import { useCart } from "../../context/CartContext";
+import { useCart } from "../../context/UseCart";
 import "./Cart.css";
 
 // Mapa de colores para variantes//
@@ -66,7 +66,7 @@ export default function Cart() {
     setTimeout(() => setToast(""), 2500);
   }
 
-  async function loadCarts() {
+  const loadCarts = useCallback(async () => {
     try {
       const response = await getAllCarts();
       setCarts(response.data.carts || []);
@@ -76,11 +76,11 @@ export default function Cart() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    loadCarts();
-  }, []);
+    void Promise.resolve().then(loadCarts);
+  }, [loadCarts]);
 
   async function handleUpdateQuantity(itemId, newQty) {
     if (newQty <= 0) return;

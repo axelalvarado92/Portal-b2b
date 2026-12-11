@@ -111,7 +111,6 @@ export default function Orders() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
   const [cancelingId, setCancelingId] = useState(null);
   const [orderHistory, setOrderHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -146,7 +145,6 @@ export default function Orders() {
 
   
   async function handleViewOrder(orderId) {
-    setLoadingDetail(true);
     setLoadingHistory(true);
     setOrderHistory([]);
     setHistoryError("");
@@ -170,7 +168,6 @@ export default function Orders() {
     } catch (err) {
       console.error("Error al cargar el pedido:", err);
     } finally {
-      setLoadingDetail(false);
       setLoadingHistory(false);
     }
   }

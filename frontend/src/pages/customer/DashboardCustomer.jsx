@@ -4,9 +4,7 @@ import "./DashboardCustomer.css";
 
 import {
   ShoppingCart,
-  Package,
   ClipboardList,
-  FileText,
   User,
   Building2,
 } from "lucide-react";

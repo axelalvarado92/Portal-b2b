@@ -44,10 +44,7 @@ export default function ForgotPassword() {
   useEffect(() => {
     if (step !== 2) return;
     if (canResend) return;
-    
-    setResendTimer(60);
-    setCanResend(false);
-    
+  
     const interval = setInterval(() => {
       setResendTimer((prev) => {
         if (prev <= 1) {
@@ -55,12 +52,13 @@ export default function ForgotPassword() {
           setCanResend(true);
           return 0;
         }
+  
         return prev - 1;
       });
     }, 1000);
-    
+  
     return () => clearInterval(interval);
-  }, [step]);
+  }, [step, canResend]);
 
   const codeInputs = useRef([]);
 
@@ -103,7 +101,7 @@ export default function ForgotPassword() {
       setStep(2);
       setCanResend(false);
       setResendTimer(60);
-    } catch (err) {
+    } catch {
       setError("No se pudo enviar el código. Verificá el email.");
     } finally {
       setLoading(false);
@@ -129,7 +127,7 @@ export default function ForgotPassword() {
     try {
       await confirmForgotPassword(email, code, newPassword);
       navigate("/login");
-    } catch (err) {
+    } catch {
       setError("Código inválido o contraseña incorrecta.");
     } finally {
       setLoading(false);

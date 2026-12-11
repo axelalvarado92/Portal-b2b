@@ -1,9 +1,8 @@
-import { useState, useRef } from "react"; // 1. Importar useState
+import { useState, useRef } from "react";
 import { Outlet, Link, useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
-import { useCompany } from "../context/CompanyContext";
-import { useCart } from "../context/CartContext";
-import { ShoppingCart, User } from "lucide-react"; // Agregué un icono de usuario
+import { useAuth } from "../context/useAuth";
+import { useCart } from "../context/UseCart";
+import { ShoppingCart} from "lucide-react"; 
 import logoSNB from "../assets/logo-snb.png";
 import "./AppLayout.css";
 

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Link } from "react-router-dom";
 
 import { login as loginRequest, completeNewPassword } from "../services/authService";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 
 import { Mail, Phone, Eye, EyeOff } from "lucide-react";
 
@@ -77,7 +77,7 @@ export default function Login() {
 
       login(token);
 
-    } catch (err) {
+    } catch {
 
       setError("Usuario o contraseña inválidos. Intentá nuevamente.");
     }
@@ -108,8 +108,7 @@ export default function Login() {
       login(token);
 
     } catch (err) {
-
-      setChallengeSession(null); // Limpiar para forzar nuevo login
+      setChallengeSession(null);
       setNewPassword("");
       setConfirmNewPassword("");
       setError(err.message || "Error al establecer la contraseña.");

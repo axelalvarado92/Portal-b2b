@@ -1,27 +1,38 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-} from "react";
-
+import { useEffect, useState } from "react";
 import { fetchCurrentUser } from "../services/userService";
-
-const AuthContext = createContext();
+import { AuthContext } from "./AuthContextValue";
 
 export function AuthProvider({ children }) {
-
   const [token, setToken] = useState(
     localStorage.getItem("accessToken")
   );
 
   const [user, setUser] = useState(null);
-
   const [loading, setLoading] = useState(true);
+
+  const login = (accessToken) => {
+    if (!accessToken || accessToken === "undefined") {
+      console.error("❌ Login llamado con token inválido:", accessToken);
+      return;
+    }
+
+    console.log("SAVING TOKEN:", accessToken.substring(0, 50) + "...");
+    localStorage.setItem("accessToken", accessToken);
+    setToken(accessToken);
+  };
+
+  const logout = () => {
+    localStorage.removeItem("accessToken");
+    setToken(null);
+    setUser(null);
+  };
 
   useEffect(() => {
     async function initAuth() {
-      console.log("🔵 INIT AUTH, token:", token ? token.substring(0, 50) + "..." : "NULL/UNDEFINED");
+      console.log(
+        "🔵 INIT AUTH, token:",
+        token ? token.substring(0, 50) + "..." : "NULL/UNDEFINED"
+      );
 
       if (!token) {
         setLoading(false);
@@ -34,33 +45,14 @@ export function AuthProvider({ children }) {
         setUser(userData);
       } catch (error) {
         console.error("🔴 FETCH USER FAILED:", error);
-        logout(); // Esto borra el token y explica por qué "no pasa nada"
+        logout();
       } finally {
         setLoading(false);
       }
     }
 
-    initAuth();
+    void initAuth();
   }, [token]);
-
-  const login = (accessToken) => {
-    if (!accessToken || accessToken === "undefined") {
-        console.error("❌ Login llamado con token inválido:", accessToken);
-        return;
-    }
-    console.log("SAVING TOKEN:", accessToken.substring(0, 50) + "...");
-    localStorage.setItem("accessToken", accessToken);
-    setToken(accessToken);
-  };
-  
-  const logout = () => {
-
-    localStorage.removeItem("accessToken");
-
-    setToken(null);
-    setUser(null);
-
-  };
 
   return (
     <AuthContext.Provider
@@ -76,8 +68,4 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  return useContext(AuthContext);
 }

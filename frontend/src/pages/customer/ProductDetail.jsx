@@ -1,11 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { getProduct } from "../../services/productService";
 import { addToCart } from "../../services/cartService";
-import { useCompany } from "../../context/CompanyContext";
-import { useCart } from "../../context/CartContext";
-
+import { useCart } from "../../context/UseCart";
 import "./ProductDetail.css";
 
 const COLOR_MAP = {
@@ -78,7 +76,6 @@ export default function ProductDetail() {
 
   const { id } = useParams();
   const navigate = useNavigate();
-  const { selectedCompany } = useCompany();
   const [toast, setToast] = useState("");
   const { refreshCart } = useCart();
 
@@ -87,48 +84,28 @@ export default function ProductDetail() {
   const [selectedVariant, setSelectedVariant] = useState(null);
   const [quantity, setQuantity] = useState(1);
 
-  useEffect(() => {
-    loadProduct();
-  }, [id]);
-
-  useEffect(() => {
-    if (!product) return;
-  
-    const activeVariants = (product.variants || [])
-      .filter(variant => variant.is_active !== false);
-  
-    if (activeVariants.length > 0) {
-      setSelectedVariant(activeVariants[0]);
-    } else {
-      setSelectedVariant(null);
-    }
-  
-  }, [product]);
-
-  async function loadProduct() {
-
+  const loadProduct = useCallback(async () => {
     try {
-
       const response = await getProduct(id);
-
-      setProduct(response.data);
-      console.log("COMPANY_ID COMPARACION:", {
-        product_company_id: response.data.company_id,
-        product_code: response.data.code,
-        session_company_id: selectedCompany?.id
-      });
-
+      const loadedProduct = response.data;
+  
+      setProduct(loadedProduct);
+  
+      const activeVariants = (loadedProduct?.variants || [])
+        .filter((variant) => variant.is_active !== false);
+  
+      setSelectedVariant(activeVariants[0] || null);
+  
     } catch (err) {
-
       console.error(err);
-
     } finally {
-
       setLoading(false);
-
     }
-
-  }
+  }, [id]);
+  
+  useEffect(() => {
+    void Promise.resolve().then(loadProduct);
+  }, [loadProduct]);
 
   if (loading) {
     return <p>Cargando producto...</p>;
@@ -139,12 +116,6 @@ export default function ProductDetail() {
   }
   
   async function handleAddToCart() {
-
-    console.log("DEBUG PRODUCT DETAIL:", {
-      variant: selectedVariant,
-      quantity,
-      stock: selectedVariant?.stock
-    });
 
     if (!selectedVariant) {
       setToast("No hay una variante disponible.");
@@ -248,7 +219,7 @@ export default function ProductDetail() {
                 .map(variant => {
                   const isSelected = selectedVariant?.id === variant.id;
                   const label = variant.attributes && Object.entries(variant.attributes).length > 0
-                    ? Object.entries(variant.attributes).map(([_, val]) => val).join(" · ")
+                    ? Object.values(variant.attributes).join(" · ")
                     : variant.sku;
         
               return (

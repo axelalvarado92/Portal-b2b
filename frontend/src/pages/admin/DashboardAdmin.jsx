@@ -11,7 +11,6 @@ import {
   Building2,
   Package,
   ClipboardList,
-  FileText,
   UserPlus,
 } from "lucide-react";
 

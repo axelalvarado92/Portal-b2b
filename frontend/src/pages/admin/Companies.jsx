@@ -1,27 +1,12 @@
 import { useEffect, useState } from "react";
-import {
-  getCompanies,
-  createCompany,
-  updateCompany,
-} from "../../services/adminCompanyService";
+import { getCompanies } from "../../services/adminCompanyService";
 import { useNavigate } from "react-router-dom";
 import "./Companies.css";
 
 export default function Companies() {
   const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
   const navigate = useNavigate();
-
-  // Estados para formulario de creación
-  const [name, setName] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
-  const [whatsappPhone, setWhatsappPhone] = useState("");
-  const [businessName, setBusinessName] = useState("");
-  const [taxId, setTaxId] = useState("");
-  const [nombreFantasia, setNombreFantasia] = useState("");
-
-
   const [search, setSearch] = useState("");
 
   // Función reutilizable para cargar datos sin recargar la página completa
@@ -38,7 +23,7 @@ export default function Companies() {
   }
 
   useEffect(() => {
-    loadCompanies();
+    void Promise.resolve().then(loadCompanies);
   }, []);
 
   const filteredCompanies = companies.filter((company) => {
@@ -47,34 +32,6 @@ export default function Companies() {
     const searchWord = search.toLowerCase();
     return companyName.includes(searchWord) || businessName.includes(searchWord);
   });
-
-  async function handleCreateCompany() {
-    try {
-      await createCompany({
-        name,
-        contact_email: contactEmail,
-        business_name: businessName,
-        whatsapp_phone: whatsappPhone,
-        tax_id: taxId,
-        nombre_fantasia: nombreFantasia,
-      });
-
-      alert("Empresa creada exitosamente");
-      setShowForm(false);
-      // Limpiar formulario
-      setName("");
-      setContactEmail("");
-      setWhatsappPhone("");
-      setBusinessName("");
-      setTaxId("");
-      
-      // Recargar datos en lugar de hacer reload completo
-      loadCompanies();
-    } catch (err) {
-      console.error(err);
-      alert("Error al crear empresa");
-    }
-  }
 
   if (loading) {
     return <p style={{ padding: "20px" }}>Cargando empresas...</p>;
