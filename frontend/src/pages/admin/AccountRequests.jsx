@@ -314,8 +314,20 @@ export function AccountRequests() {
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(
-                    `Email: ${generatedCredentials.email}\n` +
-                    `Contraseña temporal: ${generatedCredentials.temporary_password}`
+                    [
+                      "SNB REPRESENTACIONES COMERCIALES",
+                      "",
+                      "Ya se encuentra habilitado tu acceso al portal de clientes.",
+                      "",
+                      "Portal: https://snbrepresentaciones.com.ar",
+                      `Nombre: ${generatedCredentials.full_name || ""}`,
+                      `Usuario: ${generatedCredentials.email}`,
+                      `Contraseña temporal: ${generatedCredentials.temporary_password}`,
+                      "",
+                      "Al ingresar por primera vez, el sistema te solicitará cambiar la contraseña por una personal.",
+                      "",
+                      "Te recomendamos guardar tus nuevas credenciales para futuros ingresos.",
+                    ].join("\n")
                   );
                   alert("Credenciales copiadas.");
                 } catch (err) {
