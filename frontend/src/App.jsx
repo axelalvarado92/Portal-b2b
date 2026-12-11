@@ -1,42 +1,39 @@
+import { lazy, Suspense } from "react";
 import {
   BrowserRouter,
   Routes,
   Route,
 } from "react-router-dom";
 
-import Login from "./pages/Login";
-import Companies from "./pages/customer/Companies";
-import Products from "./pages/customer/Products";
-import ProductsAdmin from "./pages/admin/Products";
-import Orders from "./pages/customer/Orders";
-import Landing from "./pages/Landing";
-import AdminOrders from "./pages/admin/Orders";
-import DashboardAdmin from "./pages/admin/DashboardAdmin";
-import Profile from "./pages/customer/Profile";
-import ForgotPassword from "./pages/ForgotPassword";
-import Register from "./pages/Register";
-import AccountRequests from "./pages/admin/AccountRequests";
-import ProductDetail from "./pages/customer/ProductDetail";
-import HomePage from "./pages/customer/HomePage";
-import CompanyDetail from "./pages/admin/CompanyDetail";
-import AdminProductDetail from "./pages/admin/ProductDetail";
-
-
 import AppLayout from "./layouts/AppLayout";
 import AdminLayout from "./layouts/AdminLayout";
 import ProtectedRoute from "./routes/ProtectedRoute";
-
-import Users from "./pages/admin/Users";
-import AdminCompanies from "./pages/admin/Companies";
-import Invoices from "./pages/Invoices";
-
 import AdminRoute from "./routes/AdminRoute";
 
 import { AuthProvider } from "./context/AuthContext";
 import { CompanyProvider } from "./context/CompanyContext";
 import { CartProvider } from "./context/CartContext";
 
-import Cart from "./pages/customer/Cart";
+const Login = lazy(() => import("./pages/Login"));
+const Companies = lazy(() => import("./pages/customer/Companies"));
+const Products = lazy(() => import("./pages/customer/Products"));
+const ProductsAdmin = lazy(() => import("./pages/admin/Products"));
+const Orders = lazy(() => import("./pages/customer/Orders"));
+const Landing = lazy(() => import("./pages/Landing"));
+const AdminOrders = lazy(() => import("./pages/admin/Orders"));
+const DashboardAdmin = lazy(() => import("./pages/admin/DashboardAdmin"));
+const Profile = lazy(() => import("./pages/customer/Profile"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const Register = lazy(() => import("./pages/Register"));
+const AccountRequests = lazy(() => import("./pages/admin/AccountRequests"));
+const ProductDetail = lazy(() => import("./pages/customer/ProductDetail"));
+const HomePage = lazy(() => import("./pages/customer/HomePage"));
+const CompanyDetail = lazy(() => import("./pages/admin/CompanyDetail"));
+const AdminProductDetail = lazy(() => import("./pages/admin/ProductDetail"));
+const Users = lazy(() => import("./pages/admin/Users"));
+const AdminCompanies = lazy(() => import("./pages/admin/Companies"));
+const Invoices = lazy(() => import("./pages/Invoices"));
+const Cart = lazy(() => import("./pages/customer/Cart"));
 
 function App() {
   return (
@@ -44,7 +41,8 @@ function App() {
       <CompanyProvider>
         <CartProvider>
           <BrowserRouter>
-            <Routes>
+            <Suspense fallback={<div style={{ padding: "24px" }}>Cargando...</div>}>
+              <Routes>
               {/* Rutas Públicas */}
               <Route path="/" element={<Landing />} />
               <Route path="/login" element={<Login />} />
@@ -92,8 +90,9 @@ function App() {
                 <Route path="companies/:id" element={<CompanyDetail mode="edit" />} />
                 <Route path="account-requests" element={<AccountRequests />} />
               </Route>
-            </Routes>
-          </BrowserRouter>
+             </Routes>
+           </Suspense>
+         </BrowserRouter>
         </CartProvider>
       </CompanyProvider>
     </AuthProvider>

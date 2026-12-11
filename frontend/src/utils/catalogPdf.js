@@ -1,4 +1,3 @@
-import jsPDF from "jspdf";
 const DEFAULT_PRODUCT_IMAGE = "/product-placeholder.png";
 
 async function loadProductImage(url) {
@@ -38,6 +37,8 @@ function formatAttributes(attributes) {
 }
 
 export async function generateCatalogPdf(companyName, products) {
+  const { default: jsPDF } = await import("jspdf");
+
   const pdf = new jsPDF({
     orientation: "portrait",
     unit: "mm",
