@@ -417,19 +417,20 @@ export default function CompanyDetail() {
       
         {editing ? (
           <>
-            <div className="detail-row">
-              <span>Descripción</span>
-            
-              <textarea
-                name="promotion_description"
-                value={form.promotion_description || ""}
-                onChange={handleChange}
-                rows={4}
-              />
-            
-              <small>
-                Podés ingresar texto de promoción o una URL de catálogo externo.
-              </small>
+            <div className="promotion-toggle">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.promotion_enabled)}
+                  onChange={(e) =>
+                    setForm(prev => ({
+                      ...prev,
+                      promotion_enabled: e.target.checked
+                    }))
+                  }
+                />
+                <span>Mostrar promoción a los clientes</span>
+              </label>
             </div>
       
             <Field
@@ -439,14 +440,24 @@ export default function CompanyDetail() {
               onChange={handleChange}
             />
       
-            <div className="detail-row">
-              <span>Descripción</span>
+            <div className="promotion-field">
+              <label htmlFor="promotion-description">
+                Descripción o URL
+              </label>
+      
               <textarea
+                id="promotion-description"
                 name="promotion_description"
                 value={form.promotion_description || ""}
                 onChange={handleChange}
                 rows={4}
+                placeholder="Ingresá una descripción o un enlace https://..."
               />
+      
+              <small>
+                Podés escribir un mensaje promocional o pegar el enlace
+                completo de un catálogo externo.
+              </small>
             </div>
           </>
         ) : (
@@ -464,7 +475,7 @@ export default function CompanyDetail() {
                 />
       
                 <div className="detail-row">
-                  <span>Descripción</span>
+                  <span>Descripción o URL</span>
                   <strong>{form.promotion_description || "-"}</strong>
                 </div>
               </>

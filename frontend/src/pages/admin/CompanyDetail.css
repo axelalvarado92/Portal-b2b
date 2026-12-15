@@ -521,3 +521,59 @@
     font-size: 13px;
     font-weight: 600;
 }
+
+.promotion-toggle {
+    padding: 12px 0;
+    border-bottom: 1px solid #efefef;
+}
+
+.promotion-toggle label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    color: #333;
+    font-weight: 500;
+}
+
+.promotion-toggle input {
+    width: 17px;
+    height: 17px;
+    accent-color: #6e1423;
+    cursor: pointer;
+}
+
+.promotion-field {
+    display: grid;
+    grid-template-columns: 180px 1fr;
+    gap: 10px 20px;
+    padding: 14px 0;
+    border-bottom: 1px solid #efefef;
+}
+
+.promotion-field label {
+    color: #666;
+    font-weight: 600;
+}
+
+.promotion-field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 14px;
+    border: 1px solid #d9d9d9;
+    border-radius: 8px;
+    font-size: 15px;
+    font-family: inherit;
+    resize: vertical;
+}
+
+.promotion-field textarea:focus {
+    outline: none;
+    border-color: #6e1423;
+    box-shadow: 0 0 0 3px rgba(110,20,35,.12);
+}
+
+.promotion-field small {
+    grid-column: 2;
+    color: #777;
+}
