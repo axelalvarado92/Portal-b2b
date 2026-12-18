@@ -127,3 +127,8 @@ variable "admin_email" {
   description = "Email personal"
   type        = string
 }
+
+variable "order_email_from" {
+  description = "Remitente exclusivo de los correos de pedidos"
+  type        = string
+}

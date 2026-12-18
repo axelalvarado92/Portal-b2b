@@ -262,6 +262,7 @@ module "lambda_admin" {
     USER_POOL_ID        = module.cognito.user_pool_id
     BUSINESS_NAME       = var.business_name
     EMAIL_FROM          = var.email_from
+    ORDER_EMAIL_FROM    = var.order_email_from
     LOGIN_URL           = var.login_url
     LOGO_URL            = var.logo_url
     FORGOT_PASSWORD_URL = var.forgot_password_url

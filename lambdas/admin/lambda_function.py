@@ -44,16 +44,17 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-cognito = boto3.client("cognito-idp")
-USER_POOL_ID = os.environ["USER_POOL_ID"]
-BUSINESS_NAME = os.environ["BUSINESS_NAME"]
-EMAIL_FROM = os.environ["EMAIL_FROM"]
-REPLY_TO_EMAIL = os.environ.get("REPLY_TO_EMAIL", "").strip()
-LOGIN_URL = os.environ["LOGIN_URL"]
-LOGO_URL = os.environ["LOGO_URL"]
+cognito             = boto3.client("cognito-idp")
+USER_POOL_ID        = os.environ["USER_POOL_ID"]
+BUSINESS_NAME       = os.environ["BUSINESS_NAME"]
+EMAIL_FROM          = os.environ["EMAIL_FROM"]
+ORDER_EMAIL_FROM    = os.environ["ORDER_EMAIL_FROM"]
+REPLY_TO_EMAIL      = os.environ.get("REPLY_TO_EMAIL", "").strip()
+LOGIN_URL           = os.environ["LOGIN_URL"]
+LOGO_URL            = os.environ["LOGO_URL"]
 FORGOT_PASSWORD_URL = os.environ["FORGOT_PASSWORD_URL"]
-LOGO_INITIALS = os.environ["LOGO_INITIALS"]
-ses = boto3.client("ses", region_name="sa-east-1")
+LOGO_INITIALS       = os.environ["LOGO_INITIALS"]
+ses                 = boto3.client("ses", region_name="sa-east-1")
 
 #############################################################
 #                FUNCION PARA EVITAR VALOR NaN
@@ -2973,7 +2974,7 @@ def send_order_pdf(user, order_id):
 
         msg = MIMEMultipart()
         msg["Subject"] = f"Nuevo pedido {order_number} - {BUSINESS_NAME}"
-        msg["From"] = EMAIL_FROM
+        msg["From"] = ORDER_EMAIL_FROM
         msg["To"] = contact_email
         
         if REPLY_TO_EMAIL:
@@ -2989,6 +2990,15 @@ def send_order_pdf(user, order_id):
             <p><strong>Empresa:</strong> {safe_text(order[16])}</p>
             <p><strong>Total:</strong> {money(order[18])}</p>
             <p>Se adjunta el PDF con el detalle completo del pedido.</p>
+            <p>
+                <strong>Confirmación de recepción:</strong>
+                Por favor, respondé a este correo para confirmar que recibiste
+                correctamente el pedido.
+            </p>
+            <p>
+                Tu respuesta llegará al responsable comercial de
+                SNB Representaciones.
+            </p>
         </body>
         </html>
         """
@@ -3004,7 +3014,7 @@ def send_order_pdf(user, order_id):
         msg.attach(attachment)
 
         ses_response = ses.send_raw_email(
-            Source=EMAIL_FROM,
+            Source=ORDER_EMAIL_FROM,
             Destinations=[contact_email],
             RawMessage={"Data": msg.as_string()},
             ConfigurationSetName="snb-order-email-tracking",
